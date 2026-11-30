@@ -1,0 +1,6 @@
+services:
+  - type: web
+    name: ak-retail-profitability
+    runtime: static
+    buildCommand: "true"
+    staticPublishPath: ./dist
