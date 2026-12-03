@@ -43,3 +43,20 @@ python3 retail/build.py retail-orders.csv retail.db
 python3 -m pip install pandas
 python3 retail/regression.py retail.db
 ```
+
+## Private accounts and saved datasets
+
+The Django edition adds registration, sign-in, password changes, private CSV storage, dataset notes, and a configurable loss-rate threshold per dataset. The workspace shows whether each uploaded snapshot exceeds its threshold. Opening a snapshot loads the same interactive dashboard. The public sample still works without an account. Each account can keep five CSVs of up to 8 MB each.
+
+For local development install Node 22 and Python 3.13, then run:
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -r requirements.txt
+export SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
+python manage.py migrate
+python manage.py runserver
+```
+
+Open http://127.0.0.1:8000/workspace/. Local data lives in SQLite. The production Docker service requires a stable secret key and persistent PostgreSQL. The optional Render Blueprint in `render-accounts.yaml` provisions a paid database. Accounts use usernames and passwords. An authenticated user can change their password. Email-based recovery is not configured.
