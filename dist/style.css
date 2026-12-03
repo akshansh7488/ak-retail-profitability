@@ -194,3 +194,5 @@ code { overflow-wrap: anywhere; }
 .review .panel-heading p { margin: 7px 0 0; }
 .review .action-row { margin-top: 12px; }
 #share-status:empty { display: none; }
+.skip-link { position: absolute; top: 8px; left: 12px; transform: translateY(-160%); z-index: 5; background: white; padding: 8px 12px; }
+.skip-link:focus { transform: none; }

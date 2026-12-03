@@ -10,3 +10,13 @@ The starting dashboard already supported CSV imports, filtered aggregates, explo
 | Metabase lets readers drill from summaries to underlying records. [Metabase documentation](https://www.metabase.com/docs/latest/questions/visualizations/drill-through) | Auditing an aggregate required downloading a CSV. | An expandable, searchable, paginated order table keeps the visitor in context and starts with the largest individual losses. |
 
 Gross losses sum only negative order profits. Product contribution ranks losses on those orders before profitable orders offset them. This arithmetic describes the selection and does not establish a cause. The link restores the overview configuration for the deterministic public sample. Chart axis choices and local file contents are outside its scope.
+
+## Public access and accessibility
+
+Microsoft distinguishes a public report from an authenticated embed and documents that public viewers can access detail-level data. For this deployment, the published dataset is synthetic and links encode only its filter settings. Local CSV analysis has no upload endpoint. [Power BI public publishing](https://learn.microsoft.com/en-us/power-bi/collaborate-share/service-publish-to-web)
+
+Microsoft’s accessible reporting workflow combines keyboard navigation, visible focus, and access to data in HTML tables. This release adds a first-focus skip link and a native order table with search and keyboard-operable pagination. The scatter plot still provides a text summary and pointer-based point inspection. A dedicated keyboard-accessible paired-values view remains a gap. [Report accessibility design](https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-accessibility-creating-reports) · [Accessible report consumption](https://learn.microsoft.com/en-us/power-bi/explore-reports/desktop-accessibility-consuming-tools)
+
+## Scope and trade-offs
+
+This comparison used vendor documentation and direct inspection of the retail dashboard. It did not include user interviews or controlled usability testing. The implementation prioritizes a no-login investigation that works with a public sample or a local CSV. Shared private datasets, server refresh schedules, and collaborative workspaces would require an account and data-access design beyond the existing static deployment.
