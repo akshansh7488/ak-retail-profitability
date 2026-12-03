@@ -189,3 +189,8 @@ code { overflow-wrap: anywhere; }
   .heatmap th:first-child { min-width: 52px; }
   .heatmap-cell { min-width: 62px; padding-inline: 5px; }
 }
+.review { margin-bottom: 16px; }
+.review .panel-heading { align-items: flex-start; margin-bottom: 8px; }
+.review .panel-heading p { margin: 7px 0 0; }
+.review .action-row { margin-top: 12px; }
+#share-status:empty { display: none; }

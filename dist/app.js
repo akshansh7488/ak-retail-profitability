@@ -129,6 +129,17 @@ function retail() {
       </div>
     </section>
     <section class="stats" id="stats" aria-label="Key performance indicators" aria-live="polite"></section>
+    <section class="panel review" aria-labelledby="review-title">
+      <div class="panel-heading"><div><h2 id="review-title">Where are we losing money?</h2>
+      <p id="loss-summary"></p></div><button type="button" class="secondary" id="share-view">Share sample view</button></div>
+      <p id="share-status" role="status" class="note"></p>
+      <details id="records"><summary>Inspect underlying orders</summary>
+        <div class="action-row"><label>Find an order or product<input id="order-query" type="search"></label>
+        <label>Show<select id="outcome"><option value="loss">Loss-making orders</option><option value="all">All orders</option></select></label></div>
+        <p id="record-count" role="status" class="note"></p><div class="scroller" id="record-table" tabindex="0" aria-label="Filtered orders" role="region"></div>
+        <div class="action-row"><button type="button" id="previous" class="secondary">Previous</button><button type="button" id="next" class="secondary">Next</button></div>
+      </details>
+    </section>
     <div class="columns">
       <section class="panel performance">
         <div class="panel-heading"><div><h2>Performance over time</h2><p id="trend-caption" class="note"></p></div>
@@ -188,6 +199,50 @@ function retail() {
     region.focus();
   });
 
+  const field = id => document.getElementById(id);
+  const shareButton = field('share-view');
+  const controls = [year, region, category, product, discount, metric];
+  let sortedOrders = [];
+  let page = 0;
+  function showRecords() {
+    if (!field('records').open) return;
+    const query = field('order-query').value.trim().toLowerCase();
+    const matches = sortedOrders.filter(row =>
+      (field('outcome').value === 'all' || row.profit < 0) &&
+      (!query || String(row.id).toLowerCase().includes(query) || row.product.toLowerCase().includes(query)));
+    const start = page * 15;
+    field('record-count').textContent = matches.length
+      ? (start + 1) + '–' + Math.min(start + 15, matches.length) + ' of ' + number.format(matches.length) + ' orders · lowest profit first'
+      : 'No matching orders.';
+    table(field('record-table'), ['Order', 'Date', 'Product', 'Region', 'Sales', 'Profit', 'Discount'],
+      matches.slice(start, start + 15).map(row => [row.id, row.date, row.product, row.region, money(row.sales), money(row.profit), share(row.discount)]));
+    field('previous').disabled = page === 0;
+    field('next').disabled = start + 15 >= matches.length;
+  }
+  function resetRecords() {
+    page = 0;
+    showRecords();
+  }
+  field('order-query').addEventListener('input', resetRecords);
+  field('outcome').addEventListener('change', resetRecords);
+  field('records').addEventListener('toggle', showRecords);
+  field('previous').onclick = () => { page--; showRecords(); };
+  field('next').onclick = () => { page++; showRecords(); };
+  shareButton.onclick = async () => {
+    if (orders !== sample) return;
+    const url = new URL(location.pathname, location.origin);
+    for (const control of controls) if (control.value) url.searchParams.set(control.id, control.value);
+    if (quarter) url.searchParams.set('quarter', quarter);
+    try {
+      await navigator.clipboard.writeText(url.href);
+      field('share-status').textContent = 'Copied the sample filters, quarter, and performance metric.';
+    } catch {
+      const link = element('a', 'Open or copy this filtered sample link');
+      link.href = url.href;
+      field('share-status').replaceChildren(link);
+    }
+  };
+
   function render() {
     visible = orders.filter(order =>
       (!year.value || order.date.startsWith(year.value)) &&
@@ -198,6 +253,17 @@ function retail() {
       (!quarter || quarterOf(order.date) === quarter));
     exporter.disabled = !visible.length;
     clear.disabled = ![year, region, category, product, discount].some(filter => filter.value) && !quarter;
+    sortedOrders = [...visible].sort((a, b) => a.profit - b.profit);
+    const losses = visible.filter(row => row.profit < 0);
+    const biggest = group(losses, row => row.product).sort((a, b) => a.profit - b.profit)[0];
+    field('loss-summary').textContent = biggest
+      ? number.format(losses.length) + ' orders lost ' + money(-summarize(losses).profit) +
+        ' before gains on other orders. ' + biggest.label + ' accounted for ' +
+        money(-biggest.profit) + ' of those losses.'
+      : visible.length ? 'Every order in this selection broke even or earned a profit.' : 'No orders match these filters.';
+    shareButton.hidden = orders !== sample;
+    field('share-status').textContent = '';
+    resetRecords();
     const total = summarize(visible);
     stats(root.querySelector('#stats'), [
       ['Net sales', money(total.sales)], ['Profit', money(total.profit)],
@@ -318,6 +384,17 @@ function retail() {
   exporter.addEventListener('click', () => download(visible));
   root.querySelector('#restore').addEventListener('click', reset);
   reset();
+  const params = new URLSearchParams(location.search);
+  if (params.size) {
+    for (const control of controls) {
+      const value = params.get(control.id);
+      if ([...control.options].some(option => option.value === value)) control.value = value;
+      if (control === category) productOptions();
+    }
+    const requested = params.get('quarter');
+    if (sample.some(order => quarterOf(order.date) === requested && (!year.value || order.date.startsWith(year.value)))) quarter = requested;
+    render();
+  }
 }
 
 
