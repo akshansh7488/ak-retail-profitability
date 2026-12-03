@@ -385,7 +385,22 @@ function retail() {
   root.querySelector('#restore').addEventListener('click', reset);
   reset();
   const params = new URLSearchParams(location.search);
-  if (params.size) {
+  const savedId = params.get('dataset');
+  if (savedId && /^[0-9a-f-]{36}$/i.test(savedId)) {
+    const request = ++revision;
+    status.textContent = 'Opening private dataset…';
+    fetch('/datasets/' + savedId + '/', {cache: 'no-store'}).then(async response => {
+      if (!response.ok || response.redirected) throw Error('Sign in to your workspace to open this dataset.');
+      const loaded = readOrders(await response.text());
+      if (request !== revision) return;
+      orders = loaded.orders;
+      duplicates = loaded.duplicates;
+      refresh('Private workspace · ' + number.format(orders.length) + ' orders');
+    }).catch(error => {
+      if (request === revision) status.textContent = error.message + ' Showing sample orders.';
+    });
+    window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+  } else if (params.size) {
     for (const control of controls) {
       const value = params.get(control.id);
       if ([...control.options].some(option => option.value === value)) control.value = value;
