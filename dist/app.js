@@ -1,5 +1,6 @@
 import {discountBand, discountBands, discountRegression, generateOrders, group, summarize} from './analytics.js';
 import {readOrders} from './import.js';
+import {createExploration} from './eda.js';
 
 const root = document.querySelector('#project');
 const usd = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD', maximumFractionDigits: 0});
@@ -116,7 +117,7 @@ function download(orders) {
 function retail() {
   headline('Retail sales & profitability', 'Track revenue, explore margins, and see how discounts relate to profitability.');
   root.insertAdjacentHTML('beforeend', `
-    <section class="filter-area" aria-label="Retail filters">
+    <section class="filter-area" id="filters" aria-label="Retail filters">
       <div class="section-top"><p id="file-status" class="source-status" role="status"></p><a href="#data">Manage data</a></div>
       <div class="filters">
         <label>Year<select id="year"></select></label>
@@ -147,6 +148,7 @@ function retail() {
       <section class="panel"><h2>Product performance</h2><p class="note">Select a product to filter the dashboard.</p><div class="scroller" id="products" tabindex="0" role="region" aria-label="Product performance table"></div></section>
       <section class="panel"><h2>Margin by discount band</h2><p class="note">Margin is total profit divided by net sales.</p><div class="scroller" id="discounts" tabindex="0" role="region" aria-label="Discount band table"></div></section>
     </div>
+    <section class="eda" id="explore" aria-label="Exploratory analysis"></section>
     <section class="panel data" id="data" aria-label="Order data">
       <h2>Order data</h2>
       <p class="note">Import your own orders or export the current selection. CSV imports are processed in your browser.</p>
@@ -174,16 +176,26 @@ function retail() {
   const quarterOf = date => date.slice(0, 4) + ' Q' + Math.ceil(Number(date.slice(5, 7)) / 3);
   let quarter = '';
   let revision = 0;
-  let selected = orders;
+  let visible = orders;
+  let duplicates = 0;
+  const explore = createExploration(root.querySelector('#explore'), (regionName, categoryName) => {
+    const priorProduct = product.value;
+    region.value = regionName;
+    category.value = categoryName;
+    productOptions();
+    if ([...product.options].some(option => option.value === priorProduct)) product.value = priorProduct;
+    render();
+    region.focus();
+  });
 
   function render() {
-    selected = orders.filter(order =>
+    visible = orders.filter(order =>
       (!year.value || order.date.startsWith(year.value)) &&
       (!region.value || order.region === region.value) &&
       (!category.value || order.category === category.value) &&
       (!product.value || order.product === product.value) &&
-      (!discount.value || discountBand(order.discount) === discount.value));
-    const visible = quarter ? selected.filter(order => quarterOf(order.date) === quarter) : selected;
+      (!discount.value || discountBand(order.discount) === discount.value) &&
+      (!quarter || quarterOf(order.date) === quarter));
     exporter.disabled = !visible.length;
     clear.disabled = ![year, region, category, product, discount].some(filter => filter.value) && !quarter;
     const total = summarize(visible);
@@ -236,6 +248,7 @@ function retail() {
         });
         return [link, money(row.sales), money(row.profit), share(row.margin)];
       }));
+    explore(visible, duplicates);
   }
 
   function options(select, label, values) {
@@ -261,6 +274,7 @@ function retail() {
     revision++;
     source.value = '';
     orders = sample;
+    duplicates = 0;
     importStatus.textContent = '';
     refresh('Sample dataset · 10,000 synthetic orders');
   }
@@ -273,6 +287,7 @@ function retail() {
       const loaded = readOrders(await file.text());
       if (request !== revision) return;
       orders = loaded.orders;
+      duplicates = loaded.duplicates;
       importStatus.textContent = 'Import complete.';
       refresh(file.name + ' · ' + number.format(orders.length) + ' unique orders' +
         (loaded.duplicates ? ' · ' + loaded.duplicates + ' duplicate rows removed' : ''));
@@ -300,7 +315,7 @@ function retail() {
     [...trend.querySelectorAll('button')].find(button => button.firstChild.textContent === prior)?.focus();
   });
   metric.addEventListener('change', render);
-  exporter.addEventListener('click', () => download(quarter ? selected.filter(order => quarterOf(order.date) === quarter) : selected));
+  exporter.addEventListener('click', () => download(visible));
   root.querySelector('#restore').addEventListener('click', reset);
   reset();
 }

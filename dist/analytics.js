@@ -85,3 +85,50 @@ export function discountRegression(orders) {
   if (observations <= strata + 1 || xx === 0 || yy === 0) return null;
   return {effect: 10 * xy / xx, r2: Math.min(1, (xy / xx) * (xy / yy)), observations, strata};
 }
+
+export function quantile(sorted, fraction) {
+  const index = (sorted.length - 1) * fraction;
+  const lower = Math.floor(index);
+  const upper = Math.ceil(index);
+  return sorted[lower] + (sorted[upper] - sorted[lower]) * (index - lower);
+}
+
+export function distribution(values) {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const min = sorted[0];
+  const max = sorted.at(-1);
+  const q1 = quantile(sorted, .25);
+  const median = quantile(sorted, .5);
+  const q3 = quantile(sorted, .75);
+  const iqr = q3 - q1;
+  const outliers = sorted.filter(value => value < q1 - 1.5 * iqr || value > q3 + 1.5 * iqr).length;
+  const span = max - min;
+  const count = span ? Math.min(12, Math.max(1, Math.ceil(Math.sqrt(sorted.length)))) : 1;
+  const bins = Array.from({length: count}, (_, i) => ({
+    low: min + span * (i / count),
+    high: min + span * ((i + 1) / count),
+    count: 0,
+  }));
+  for (const value of sorted) {
+    const index = span ? Math.min(count - 1, Math.floor((value - min) / span * count)) : 0;
+    bins[index].count++;
+  }
+  return {min, max, q1, median, q3, outliers, bins};
+}
+
+export function correlation(points) {
+  if (points.length < 3 ||
+      points.every(point => point.x === points[0].x) ||
+      points.every(point => point.y === points[0].y)) return null;
+  const xMean = points.reduce((sum, point) => sum + point.x, 0) / points.length;
+  const yMean = points.reduce((sum, point) => sum + point.y, 0) / points.length;
+  let xx = 0, yy = 0, xy = 0;
+  for (const {x, y} of points) {
+    xx += (x - xMean) ** 2;
+    yy += (y - yMean) ** 2;
+    xy += (x - xMean) * (y - yMean);
+  }
+  const scale = Math.sqrt(xx) * Math.sqrt(yy);
+  return scale ? Math.max(-1, Math.min(1, xy / scale)) : null;
+}

@@ -4,6 +4,15 @@
 
 Track net sales, profit, weighted margin, and order count on 10,000 reproducible synthetic orders or your own CSV. Filter by year, region, category, product, or discount band. Select a quarter to view its months and limit the dashboard and CSV export to that quarter. Toggle the chart between net sales, profit, and margin.
 
+## Exploratory analysis
+
+- Compare any two numerical measures in the order-level scatter plot. Pearson correlation uses all paired rows, and the plot displays a bounded sample for large selections. Download the chart as a PNG.
+- Explore distributions, medians, the middle 50%, and potential outliers using the 1.5× interquartile-range rule.
+- Compare regions and categories by weighted margin, profit, sales, or order count in a clickable heatmap.
+- Inspect order losses, zero-sales orders, the number of categories in the selection, and duplicates removed during import.
+
+Exploration uses the same filters and quarter selection as the dashboard. Order margins are undefined for zero-sales orders.
+
 ## Profitability model
 
 The dashboard uses ordinary least squares to estimate the change in order margin associated with a 10 percentage-point increase in discount. The regression removes category-by-region means and uses positive-sales orders from groups with varying discounts. Within-group R² describes the share of remaining variation explained by discount. The estimate describes an association and cannot establish causation.
