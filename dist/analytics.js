@@ -47,3 +47,41 @@ export function group(orders, key) {
   return [...groups].map(([label, rows]) => ({label, ...summarize(rows)}));
 }
 
+
+export function discountBand(discount) {
+  if (discount === 0) return 'No discount';
+  if (discount <= .10) return 'Up to 10%';
+  if (discount <= .20) return 'Over 10–20%';
+  if (discount <= .30) return 'Over 20–30%';
+  return 'Over 30%';
+}
+
+export const discountBands = ['No discount', 'Up to 10%', 'Over 10–20%', 'Over 20–30%', 'Over 30%'];
+
+export function discountRegression(orders) {
+  // Remove category-by-region means before fitting the within-group slope.
+  const groups = new Map();
+  for (const order of orders) {
+    if (order.sales === 0) continue;
+    const key = JSON.stringify([order.category, order.region]);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push([order.discount, order.profit / order.sales]);
+  }
+
+  let xx = 0, xy = 0, yy = 0, observations = 0, strata = 0;
+  for (const pairs of groups.values()) {
+    if (pairs.length < 2 || pairs.every(([x]) => x === pairs[0][0])) continue;
+    const meanX = pairs.reduce((sum, [x]) => sum + x, 0) / pairs.length;
+    const meanY = pairs.reduce((sum, [, y]) => sum + y, 0) / pairs.length;
+    for (const [x, y] of pairs) {
+      xx += (x - meanX) ** 2;
+      xy += (x - meanX) * (y - meanY);
+      yy += (y - meanY) ** 2;
+    }
+    observations += pairs.length;
+    strata++;
+  }
+
+  if (observations <= strata + 1 || xx === 0 || yy === 0) return null;
+  return {effect: 10 * xy / xx, r2: Math.min(1, (xy / xx) * (xy / yy)), observations, strata};
+}
