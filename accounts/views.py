@@ -16,7 +16,10 @@ from .models import Dataset
 @require_GET
 def dashboard(request):
     html = (settings.BASE_DIR / "dist/index.html").read_text()
-    return HttpResponse(html.replace('</nav>', '<a href="/workspace/">My workspace</a></nav>'))
+    html = html.replace("https://ak-retail-workspaces.onrender.com/", "/")
+    if request.user.is_authenticated:
+        html = html.replace('<a href="/login/">Log in</a><a href="/signup/">Sign up</a>', '<a href="/workspace/">My workspace</a>')
+    return HttpResponse(html)
 
 
 @never_cache
