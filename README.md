@@ -59,4 +59,4 @@ python manage.py migrate
 python manage.py runserver
 ```
 
-Open http://127.0.0.1:8000/workspace/. Local data lives in SQLite. The production Docker service requires a stable secret key and persistent PostgreSQL. The optional Render Blueprint in `render-accounts.yaml` provisions a paid database. Accounts use usernames and passwords. An authenticated user can change their password. Email-based recovery is not configured.
+Open http://127.0.0.1:8000/workspace/. Local data lives in SQLite. The production Docker service requires a stable secret key and persistent PostgreSQL. The optional Render Blueprint in `render-accounts.yaml` uses free web compute and an externally supplied PostgreSQL connection. Use a free database project and enter its connection string in Render’s secret environment settings. Accounts use usernames and passwords. An authenticated user can change their password. Email-based recovery is not configured.
