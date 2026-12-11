@@ -1,6 +1,7 @@
 import {discountBand, discountBands, discountRegression, generateOrders, group, summarize} from './analytics.js';
 import {readOrders} from './import.js';
 import {createExploration} from './eda.js';
+import {customerProfiles, monthlyBuyers, productOpportunities} from './customers.js';
 
 const root = document.querySelector('#project');
 const usd = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD', maximumFractionDigits: 0});
@@ -38,9 +39,9 @@ function stats(target, entries) {
   }));
 }
 
-function table(target, columns, rows) {
+function table(target, columns, rows, emptyMessage = 'No orders match these filters.') {
   if (!rows.length) {
-    target.replaceChildren(element('p', 'No orders match these filters.', 'empty'));
+    target.replaceChildren(element('p', emptyMessage, 'empty'));
     return;
   }
   const view = element('table');
@@ -124,9 +125,17 @@ function retail() {
         <label>Region<select id="region"></select></label>
         <label>Category<select id="category"></select></label>
         <label>Product<select id="product"></select></label>
+        <label>City<select id="city"></select></label>
+        <label>Customer type<select id="customer-type"></select></label>
+        <label>Unit price from ($)<input id="price-min" type="number" min="0" step="1" placeholder="Any"></label>
+        <label>Unit price to ($)<input id="price-max" type="number" min="0" step="1" placeholder="Any"></label>
         <label>Discount band<select id="discount"></select></label>
         <button id="clear" class="secondary" type="button">Clear filters</button>
       </div>
+      <div class="checkpoint-actions"><div><strong>Compare checkpoints</strong><p class="note">Set a city, product, customer type or price, then save up to three views to compare observed buyers, sales and margin.</p></div>
+        <button id="save-checkpoint" class="secondary" type="button">Save this view</button>
+        <button id="clear-checkpoints" class="secondary" type="button" hidden>Clear checkpoints</button></div>
+      <div id="checkpoints" class="checkpoint-grid" aria-live="polite"></div>
     </section>
     <section class="stats" id="stats" aria-label="Key performance indicators" aria-live="polite"></section>
     <section class="panel review" aria-labelledby="review-title">
@@ -159,6 +168,26 @@ function retail() {
       <section class="panel"><h2>Product performance</h2><p class="note">Select a product to filter the dashboard.</p><div class="scroller" id="products" tabindex="0" role="region" aria-label="Product performance table"></div></section>
       <section class="panel"><h2>Margin by discount band</h2><p class="note">Margin is total profit divided by net sales.</p><div class="scroller" id="discounts" tabindex="0" role="region" aria-label="Discount band table"></div></section>
     </div>
+    <section class="customer-studio" id="customers" aria-labelledby="customer-title">
+      <div class="eda-heading"><div><h2 id="customer-title">Customer behavior studio</h2>
+        <p class="note">Explore observed buyers by city, customer type, product, price and month. Click a city or segment to narrow the view.</p></div>
+        <a href="#filters">Change filters</a></div>
+      <p id="customer-status" class="note" role="status"></p>
+      <div id="customer-stats" class="stats"></div>
+      <div class="columns bottom">
+        <section class="panel"><h3>Who buys each month?</h3><p class="note">Distinct customer IDs with an order in each month.</p><div id="monthly-buyers"></div></section>
+        <section class="panel"><h3>Which cities buy more?</h3><p class="note">Click a city to filter every dashboard view.</p><div class="scroller" id="customer-cities" tabindex="0" role="region" aria-label="City buyer ranking"></div></section>
+      </div>
+      <section class="panel"><div class="panel-heading"><div><h3>Customer groups</h3><p class="note">Groups use order count and recency in this selection. Monthly regulars bought in at least three of the last six months.</p></div>
+        <button type="button" id="clear-segment" class="secondary compact" hidden>Show all groups</button></div><div id="customer-segments" class="segment-grid"></div></section>
+      <section class="panel"><div class="panel-heading"><div><h3>Potential buyers for a product</h3><p class="note">Select a product above. This list ranks customers with other purchases who have not bought the selected product. The score is a transparent relevance score, not a purchase probability.</p></div></div>
+        <div class="action-row"><label>Find customer ID<input id="customer-query" type="search" placeholder="Search customer ID"></label>
+          <label>Show<select id="customer-view"><option value="opportunities">Product opportunities</option><option value="all">All observed customers</option><option value="regulars">Monthly regulars</option></select></label></div>
+        <p id="customer-count" class="note" role="status"></p><div class="scroller customer-list" id="customer-table" tabindex="0" role="region" aria-label="Customer list"></div>
+        <div class="action-row"><button type="button" id="customer-prev" class="secondary">Previous</button><button type="button" id="customer-next" class="secondary">Next</button></div>
+        <details><summary>How customer groups and ranking work</summary><p>First-time means one order; repeat means two or more; loyal means at least six orders and a purchase in the last 90 days; at risk means at least three orders and no purchase in the last 180 days. Monthly regular means purchases in at least three of the last six calendar months. Product opportunities exclude existing buyers of that product. Relevance adds points for purchases in the product category, recent active months and total orders. Scores are descriptive and are not forecasts.</p></details>
+      </section>
+    </section>
     <section class="eda" id="explore" aria-label="Exploratory analysis"></section>
     <section class="panel data" id="data" aria-label="Order data">
       <h2>Order data</h2>
@@ -167,13 +196,17 @@ function retail() {
       <button id="restore" type="button" class="secondary">Load sample orders</button>
       <button id="export" type="button">Export filtered CSV</button></div>
       <p class="note" id="import-status" role="status"></p>
-      <details><summary>CSV format</summary><p>Columns <code>id,date,region,category,product,discount,quantity,sales,profit</code>. Use YYYY-MM-DD dates, discount from 0 to 1, and sales and profit in USD cents. For dollar amounts, use <code>sales_usd,profit_usd</code> instead. Use a unique ID per order and up to 50,000 rows or 8 MB.</p></details>
+      <details><summary>CSV format</summary><p>Columns <code>id,date,region,category,product,discount,quantity,sales,profit</code>. Optional <code>customer_id,city,customer_type</code> enable customer analysis. Use YYYY-MM-DD dates, discount from 0 to 1, and sales and profit in USD cents. For dollar amounts, use <code>sales_usd,profit_usd</code> instead. Use a unique ID per order and up to 50,000 rows or 8 MB. Customer IDs can be pseudonyms; do not upload names or contact details.</p></details>
     </section>
   `);
   const year = root.querySelector('#year');
   const region = root.querySelector('#region');
   const category = root.querySelector('#category');
   const product = root.querySelector('#product');
+  const city = root.querySelector('#city');
+  const customerType = root.querySelector('#customer-type');
+  const priceMin = root.querySelector('#price-min');
+  const priceMax = root.querySelector('#price-max');
   const discount = root.querySelector('#discount');
   const source = root.querySelector('#order-file');
   const status = root.querySelector('#file-status');
@@ -189,6 +222,7 @@ function retail() {
   let revision = 0;
   let visible = orders;
   let duplicates = 0;
+  let checkpoints = [];
   const explore = createExploration(root.querySelector('#explore'), (regionName, categoryName) => {
     const priorProduct = product.value;
     region.value = regionName;
@@ -201,9 +235,146 @@ function retail() {
 
   const field = id => document.getElementById(id);
   const shareButton = field('share-view');
-  const controls = [year, region, category, product, discount, metric];
+  const controls = [year, region, category, product, city, customerType, priceMin, priceMax, discount, metric];
   let sortedOrders = [];
   let page = 0;
+  let customerPage = 0;
+  let selectedSegment = '';
+  const priceMatches = order => {
+    const price = order.sales / order.quantity / 100;
+    return (!priceMin.value || price >= Number(priceMin.value)) &&
+      (!priceMax.value || price <= Number(priceMax.value));
+  };
+  function contextMatches(order) {
+    return (!year.value || order.date.startsWith(year.value)) &&
+      (!region.value || order.region === region.value) &&
+      (!category.value || order.category === category.value) &&
+      (!city.value || order.city === city.value) &&
+      (!customerType.value || order.customer_type === customerType.value) &&
+      (!discount.value || discountBand(order.discount) === discount.value) &&
+      (!quarter || quarterOf(order.date) === quarter) && priceMatches(order);
+  }
+  function renderCustomers(contextOrders) {
+    const profileRows = customerProfiles(contextOrders);
+    const eligible = selectedSegment ? profileRows.filter(row => row.segment === selectedSegment) : profileRows;
+    const eligibleIds = new Set(eligible.map(profile => profile.id));
+    const customerOrders = visible.filter(order => !selectedSegment || eligibleIds.has(order.customer_id));
+    const buyers = new Set(customerOrders.map(row => row.customer_id).filter(Boolean));
+    const regulars = eligible.filter(row => row.monthlyRegular);
+    const status = field('customer-status');
+    status.textContent = orders.some(row => row.customer_id)
+      ? number.format(eligible.length) + ' identified customers in this selection · ' +
+        number.format(orders.filter(row => !row.customer_id).length) + ' orders without customer IDs excluded from customer measures.'
+      : 'Customer analysis needs customer_id in your CSV. Add optional city and customer_type columns for those filters.';
+    stats(field('customer-stats'), [
+      ['Observed buyers', number.format(buyers.size)],
+      ['Monthly regulars', number.format(regulars.length)],
+      ['Repeat buyers', number.format(eligible.filter(row => row.orders >= 2).length)],
+      ['Average spend per buyer', buyers.size ? money(Math.round(customerOrders.reduce((sum, row) => sum + (row.customer_id ? row.sales : 0), 0) / buyers.size)) : '—'],
+    ]);
+    const monthly = monthlyBuyers(customerOrders);
+    const max = Math.max(1, ...monthly.map(row => row.buyers));
+    field('monthly-buyers').replaceChildren(...(monthly.length ? monthly.map(row => {
+      const bar = element('div', undefined, 'bar-row');
+      const track = element('span', undefined, 'track');
+      const fill = element('i');
+      fill.style.width = row.buyers / max * 100 + '%';
+      track.append(fill);
+      bar.append(element('span', row.month), track, element('span', number.format(row.buyers) + ' buyers', 'bar-value'));
+      return bar;
+    }) : [element('p', 'No identified buyers match these filters.', 'empty')]));
+    const cityGroups = new Map();
+    for (const order of customerOrders) {
+      if (!order.customer_id) continue;
+      const name = order.city || 'Unknown';
+      if (!cityGroups.has(name)) cityGroups.set(name, {city: name, buyers: new Set(), orders: 0, sales: 0});
+      const row = cityGroups.get(name);
+      row.buyers.add(order.customer_id);
+      row.orders++;
+      row.sales += order.sales;
+    }
+    table(field('customer-cities'), ['City', 'Buyers', 'Orders', 'Net sales'],
+      [...cityGroups.values()].sort((a, b) => b.sales - a.sales).map(row => {
+        const button = element('button', row.city, 'text-button');
+        button.type = 'button';
+        button.disabled = row.city === 'Unknown';
+        button.onclick = () => { city.value = row.city; selectedSegment = ''; render(); city.focus(); };
+        return [button, number.format(row.buyers.size), number.format(row.orders), money(row.sales)];
+      }));
+    const segments = ['First-time', 'Repeat', 'Loyal', 'At risk'];
+    field('customer-segments').replaceChildren(...segments.map(name => {
+      const count = profileRows.filter(row => row.segment === name).length;
+      const button = element('button', undefined, 'segment-card' + (selectedSegment === name ? ' active' : ''));
+      button.type = 'button';
+      button.setAttribute('aria-pressed', String(selectedSegment === name));
+      button.append(element('span', name), element('strong', number.format(count) + ' customers'));
+      button.onclick = () => { selectedSegment = selectedSegment === name ? '' : name; customerPage = 0; render(); };
+      return button;
+    }));
+    field('clear-segment').hidden = !selectedSegment;
+    const target = product.value;
+    const targetCategory = orders.find(row => row.product === target)?.category;
+    const purchasedIds = new Set(orders.filter(row => row.product === target).map(row => row.customer_id));
+    const view = field('customer-view').value;
+    let rows = view === 'opportunities' ? productOpportunities(eligible, target, targetCategory, purchasedIds) :
+      view === 'regulars' ? regulars : eligible;
+    const query = field('customer-query').value.trim().toLowerCase();
+    if (query) rows = rows.filter(row => row.id.toLowerCase().includes(query));
+    if (view !== 'opportunities') rows = [...rows].sort((a, b) => b.sales - a.sales || a.id.localeCompare(b.id));
+    const start = customerPage * 15;
+    if (start >= rows.length && customerPage) { customerPage = 0; }
+    const offset = customerPage * 15;
+    field('customer-count').textContent = view === 'opportunities' && !target
+      ? 'Choose a product to see customers who have not bought it.'
+      : rows.length ? (offset + 1) + '–' + Math.min(offset + 15, rows.length) + ' of ' + number.format(rows.length) + ' customers'
+        : 'No customers match this view.';
+    table(field('customer-table'), view === 'opportunities'
+      ? ['Customer ID', 'City', 'Type', 'Relevance', 'Why shown', 'Past spend']
+      : ['Customer ID', 'City', 'Type', 'Group', 'Orders', 'Active months', 'Last order', 'Spend'],
+      rows.slice(offset, offset + 15).map(row => view === 'opportunities'
+        ? [row.id, row.city, row.type, row.score + '/100', row.reason, money(row.sales)]
+        : [row.id, row.city, row.type, row.segment, number.format(row.orders), number.format(row.months.size), row.lastDate, money(row.sales)]),
+      view === 'opportunities' && !target ? 'Choose a product above to see potential buyers.' : 'No customers match these filters.');
+    field('customer-prev').disabled = customerPage === 0;
+    field('customer-next').disabled = offset + 15 >= rows.length;
+  }
+  function drawCheckpoints() {
+    field('clear-checkpoints').hidden = !checkpoints.length;
+    field('save-checkpoint').disabled = checkpoints.length >= 3 || !visible.length;
+    field('checkpoints').replaceChildren(...checkpoints.map((entry, index) => {
+      const card = element('div', undefined, 'checkpoint-card');
+      const heading = element('div', undefined, 'checkpoint-heading');
+      const remove = element('button', 'Remove', 'text-button');
+      remove.type = 'button';
+      remove.setAttribute('aria-label', 'Remove checkpoint ' + (index + 1));
+      remove.onclick = () => { checkpoints.splice(index, 1); drawCheckpoints(); };
+      heading.append(element('strong', 'View ' + (index + 1)), remove);
+      card.append(heading, element('p', entry.label, 'note'),
+        element('span', number.format(entry.buyers) + ' buyers · ' + number.format(entry.orders) + ' orders'),
+        element('strong', money(entry.sales) + ' sales · ' + share(entry.margin) + ' margin'));
+      return card;
+    }));
+  }
+  field('save-checkpoint').onclick = () => {
+    if (checkpoints.length >= 3 || !visible.length) return;
+    const active = [year, region, category, product, city, customerType, priceMin, priceMax, discount]
+      .filter(control => control.value).map(control => {
+        const label = control.closest('label')?.firstChild?.textContent?.trim() || control.id;
+        return label + ': ' + control.value;
+      });
+    if (selectedSegment) active.push('Group: ' + selectedSegment);
+    if (quarter) active.push(quarter);
+    const total = summarize(visible);
+    checkpoints.push({label: active.join(' · ') || 'All orders', buyers: new Set(visible.map(row => row.customer_id).filter(Boolean)).size,
+      orders: total.orders, sales: total.sales, margin: total.margin});
+    drawCheckpoints();
+  };
+  field('clear-checkpoints').onclick = () => { checkpoints = []; drawCheckpoints(); };
+  field('customer-query').addEventListener('input', () => { customerPage = 0; renderCustomers(orders.filter(contextMatches)); });
+  field('customer-view').addEventListener('change', () => { customerPage = 0; renderCustomers(orders.filter(contextMatches)); });
+  field('customer-prev').onclick = () => { customerPage--; renderCustomers(orders.filter(contextMatches)); };
+  field('customer-next').onclick = () => { customerPage++; renderCustomers(orders.filter(contextMatches)); };
+  field('clear-segment').onclick = () => { selectedSegment = ''; customerPage = 0; render(); };
   function showRecords() {
     if (!field('records').open) return;
     const query = field('order-query').value.trim().toLowerCase();
@@ -244,15 +415,15 @@ function retail() {
   };
 
   function render() {
+    const contextOrders = orders.filter(contextMatches);
+    const selectedIds = selectedSegment
+      ? new Set(customerProfiles(contextOrders).filter(row => row.segment === selectedSegment).map(row => row.id)) : null;
     visible = orders.filter(order =>
-      (!year.value || order.date.startsWith(year.value)) &&
-      (!region.value || order.region === region.value) &&
-      (!category.value || order.category === category.value) &&
+      contextMatches(order) &&
       (!product.value || order.product === product.value) &&
-      (!discount.value || discountBand(order.discount) === discount.value) &&
-      (!quarter || quarterOf(order.date) === quarter));
+      (!selectedIds || selectedIds.has(order.customer_id)));
     exporter.disabled = !visible.length;
-    clear.disabled = ![year, region, category, product, discount].some(filter => filter.value) && !quarter;
+    clear.disabled = ![year, region, category, product, city, customerType, priceMin, priceMax, discount].some(filter => filter.value) && !quarter && !selectedSegment;
     sortedOrders = [...visible].sort((a, b) => a.profit - b.profit);
     const losses = visible.filter(row => row.profit < 0);
     const biggest = group(losses, row => row.product).sort((a, b) => a.profit - b.profit)[0];
@@ -269,6 +440,7 @@ function retail() {
       ['Net sales', money(total.sales)], ['Profit', money(total.profit)],
       ['Profit margin', share(total.margin)], ['Orders', number.format(total.orders)],
     ]);
+    drawCheckpoints();
 
     back.hidden = !quarter;
     root.querySelector('#trend-caption').textContent = quarter
@@ -314,6 +486,7 @@ function retail() {
         });
         return [link, money(row.sales), money(row.profit), share(row.margin)];
       }));
+    renderCustomers(contextOrders);
     explore(visible, duplicates);
   }
 
@@ -325,14 +498,20 @@ function retail() {
     options(product, 'All products', orders.filter(order => !category.value || category.value === order.category).map(order => order.product));
   }
   function refresh(message) {
+    checkpoints = [];
     options(year, 'All years', orders.map(order => order.date.slice(0, 4)));
     options(region, 'All regions', orders.map(order => order.region));
     options(category, 'All categories', orders.map(order => order.category));
+    options(city, 'All cities', orders.map(order => order.city).filter(Boolean));
+    options(customerType, 'All customer types', orders.map(order => order.customer_type).filter(Boolean));
     productOptions();
     const activeBands = new Set(orders.map(order => discountBand(order.discount)));
     discount.replaceChildren(new Option('All discounts', ''), ...discountBands
       .filter(band => activeBands.has(band)).map(band => new Option(band, band)));
     quarter = '';
+    selectedSegment = '';
+    customerPage = 0;
+    for (const control of [year, region, category, product, city, customerType, priceMin, priceMax, discount]) control.value = '';
     status.textContent = message;
     render();
   }
@@ -363,14 +542,17 @@ function retail() {
   });
 
   category.addEventListener('change', productOptions);
-  for (const filter of [year, region, category, product, discount]) filter.addEventListener('change', () => {
+  for (const filter of [year, region, category, product, city, customerType, priceMin, priceMax, discount]) filter.addEventListener('change', () => {
     quarter = '';
+    customerPage = 0;
     render();
   });
   clear.addEventListener('click', () => {
-    for (const filter of [year, region, category, discount]) filter.value = '';
+    for (const filter of [year, region, category, city, customerType, priceMin, priceMax, discount]) filter.value = '';
     productOptions();
     quarter = '';
+    selectedSegment = '';
+    customerPage = 0;
     render();
     year.focus();
   });
@@ -403,7 +585,9 @@ function retail() {
   } else if (params.size) {
     for (const control of controls) {
       const value = params.get(control.id);
-      if ([...control.options].some(option => option.value === value)) control.value = value;
+      if (control instanceof HTMLInputElement) {
+        if (value && /^\d+(?:\.\d+)?$/.test(value)) control.value = value;
+      } else if ([...control.options].some(option => option.value === value)) control.value = value;
       if (control === category) productOptions();
     }
     const requested = params.get('quarter');

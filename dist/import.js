@@ -50,6 +50,7 @@ export function readOrders(text) {
   if (!data.length || data.length > 50000) throw Error('The CSV must contain 1 to 50,000 rows.');
   const unique = new Map();
   const positions = names.map(field => fields.indexOf(field));
+  const optional = ['customer_id', 'city', 'customer_type'];
   for (const [i, row] of data.entries()) {
     const bad = () => Error('Invalid data on row ' + (i + 2) + '.');
     if (row.length !== fields.length) throw bad();
@@ -65,6 +66,13 @@ export function readOrders(text) {
         !Number.isSafeInteger(sales) || sales < 0 || !Number.isSafeInteger(profit) ||
         !(discount >= 0 && discount <= 1)) throw bad();
     const order = {id, date, region, category, product, discount, quantity, sales, profit};
+    for (const field of optional) {
+      const at = fields.indexOf(field);
+      if (at < 0) continue;
+      const value = row[at].trim();
+      if (value.length > 100) throw bad();
+      if (value) order[field] = value;
+    }
     const previous = unique.get(id);
     if (previous && JSON.stringify(previous) !== JSON.stringify(order)) throw Error('Conflicting values for order ' + id + '.');
     unique.set(id, order);

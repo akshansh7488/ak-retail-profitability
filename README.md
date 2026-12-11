@@ -2,7 +2,15 @@
 
 [Open the dashboard on Render](https://ak-retail-profitability.onrender.com)
 
-Track net sales, profit, weighted margin, and order count on 10,000 reproducible synthetic orders or your own CSV. Filter by year, region, category, product, or discount band. Select a quarter to view its months and limit the dashboard and CSV export to that quarter. Toggle the chart between net sales, profit, and margin.
+Track net sales, profit, weighted margin, and order count on 10,000 reproducible synthetic orders or your own CSV. Filter by year, region, category, product, city, customer type, unit selling price, or discount band. Select a quarter to view its months and limit the dashboard and CSV export to that quarter. Toggle the chart between net sales, profit, and margin.
+
+## Customer behavior studio
+
+- See distinct monthly buyers, repeat buyers, monthly regulars, average spend, and city demand. Click a city to filter the dashboard.
+- Click first-time, repeat, loyal, or at-risk customer groups to narrow all dashboard measures. Group rules and time windows are explained on the page.
+- Select a product to see customers with other purchases who have not yet bought it. The relevance score uses observed category purchases, recent active months, and total orders. It is a descriptive ranking, **not a probability or prediction**.
+- Search customer IDs, browse a paginated customer list, and filter by city, customer type, and unit price. The sample customer IDs and histories are synthetic; imported data needs a `customer_id` column for customer measures.
+- Save up to three temporary checkpoints while changing filters to compare buyers, order count, net sales, and margin side by side. Checkpoints clear when a different dataset is loaded.
 
 ## Exploratory analysis
 
@@ -32,9 +40,11 @@ Open http://localhost:8000. On macOS, `bash Run-on-Mac.command` is also availabl
 The browser validates and deduplicates CSV files locally. Use one row per unique order ID and the columns below. Dates use YYYY-MM-DD, discount is a decimal from 0 to 1, and sales and profit are in USD cents. Use the alternate pair `sales_usd,profit_usd` for dollar input. The browser supports up to 50,000 rows and 8 MB.
 
 ```csv
-id,date,region,category,product,discount,quantity,sales,profit
-1,2025-04-10,West,Technology,Monitors,0.15,2,40000,4500
+id,date,region,category,product,discount,quantity,sales,profit,customer_id,city,customer_type
+1,2025-04-10,West,Technology,Monitors,0.15,2,40000,4500,C-001,Seattle,Consumer
 ```
+
+The last three columns are optional. City is treated as the order's city and can change for a customer; the customer list displays the city and type from their most recent order. Avoid putting names, email addresses, or phone numbers into customer IDs. CSV imports are processed in your browser unless you choose to upload a dataset to a signed-in workspace.
 
 For offline analysis, export the desired selection from the dashboard. The SQL loader accepts exports with positive integer order IDs. It validates the data and creates SQLite KPI views by category and discount. Install pandas in your Python environment to run the regression script on the resulting database.
 

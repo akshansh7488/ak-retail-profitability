@@ -4,6 +4,15 @@ export const categories = {
   Technology: ['Accessories', 'Monitors', 'Phones', 'Printers'],
 };
 
+export const cities = {
+  Central: ['Chicago', 'Columbus', 'Detroit', 'Indianapolis'],
+  East: ['Boston', 'New York', 'Philadelphia', 'Washington'],
+  South: ['Atlanta', 'Dallas', 'Houston', 'Miami'],
+  West: ['Denver', 'Los Angeles', 'San Francisco', 'Seattle'],
+};
+
+export const customerTypes = ['Consumer', 'Corporate', 'Small business'];
+
 export function generateOrders(size = 10000) {
   let seed = 240826;
   const random = () => {
@@ -15,6 +24,10 @@ export function generateOrders(size = 10000) {
     const category = pick(Object.keys(categories));
     const product = pick(categories[category]);
     const region = pick(['Central', 'East', 'South', 'West']);
+    const customerNumber = Math.floor(random() * 100);
+    const customerId = `C-${region[0]}${['Central', 'East', 'South', 'West'].indexOf(region) + 1}-${String(customerNumber + 1).padStart(3, '0')}`;
+    const city = cities[region][customerNumber % cities[region].length];
+    const customerType = customerTypes[customerNumber % customerTypes.length];
     const month = Math.floor(random() * 24);
     const date = new Date(Date.UTC(2024, month, 1 + Math.floor(random() * 28))).toISOString().slice(0, 10);
     const discount = pick([0, 0, .05, .10, .15, .20, .30, .40]);
@@ -24,7 +37,8 @@ export function generateOrders(size = 10000) {
     const sales = Math.round(listed * (1 - discount));
     const costs = {Furniture: .75, Office: .56, Technology: .67}[category];
     const profit = sales - Math.round(listed * (costs + .18 * random()));
-    return {id: index + 1, date, region, category, product, discount, quantity, sales, profit};
+    return {id: index + 1, date, region, city, customer_id: customerId, customer_type: customerType,
+      category, product, discount, quantity, sales, profit};
   });
 }
 
