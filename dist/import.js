@@ -52,25 +52,29 @@ export function readOrders(text) {
   const positions = names.map(field => fields.indexOf(field));
   const optional = ['customer_id', 'city', 'customer_type'];
   for (const [i, row] of data.entries()) {
-    const bad = () => Error('Invalid data on row ' + (i + 2) + '.');
-    if (row.length !== fields.length) throw bad();
+    const bad = reason => Error(reason + ' on row ' + (i + 2) + '.');
+    if (row.length !== fields.length) throw bad('Wrong number of columns');
     const [id, date, region, category, product, rawDiscount, rawQuantity, rawSales, rawProfit] = positions.map(at => row[at].trim());
     const timestamp = new Date(date + 'T00:00:00Z');
     const discount = numeric(rawDiscount), quantity = numeric(rawQuantity);
     const factor = dollars ? 100 : 1;
     const sales = Math.round(numeric(rawSales) * factor);
     const profit = Math.round(numeric(rawProfit) * factor);
-    if (!id || !region || !category || !product || !(id.length <= 75 && region.length <= 80 && category.length <= 80 && product.length <= 100) ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(timestamp.valueOf()) ||
-        timestamp.toISOString().slice(0, 10) !== date || !Number.isSafeInteger(quantity) || quantity <= 0 ||
-        !Number.isSafeInteger(sales) || sales < 0 || !Number.isSafeInteger(profit) ||
-        !(discount >= 0 && discount <= 1)) throw bad();
+    if (!id || !region || !category || !product) throw bad('A required text field is empty');
+    if (!(id.length <= 75 && region.length <= 80 && category.length <= 80 && product.length <= 100))
+      throw bad('A text field is too long');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(timestamp.valueOf()) ||
+        timestamp.toISOString().slice(0, 10) !== date) throw bad('Invalid date; use YYYY-MM-DD');
+    if (!Number.isSafeInteger(quantity) || quantity <= 0) throw bad('Quantity must be a positive whole number');
+    if (!Number.isSafeInteger(sales) || sales < 0) throw bad('Sales must be a nonnegative number in the selected units');
+    if (!Number.isSafeInteger(profit)) throw bad('Profit must be a number in the selected units');
+    if (!(discount >= 0 && discount <= 1)) throw bad('Discount must be between 0 and 1');
     const order = {id, date, region, category, product, discount, quantity, sales, profit};
     for (const field of optional) {
       const at = fields.indexOf(field);
       if (at < 0) continue;
       const value = row[at].trim();
-      if (value.length > 100) throw bad();
+      if (value.length > 100) throw bad(field + ' is too long');
       if (value) order[field] = value;
     }
     const previous = unique.get(id);

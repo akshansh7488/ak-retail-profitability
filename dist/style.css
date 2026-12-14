@@ -220,3 +220,28 @@ code { overflow-wrap: anywhere; }
 .checkpoint-heading button { padding: 0; }
 @media (max-width: 850px) { .customer-studio .columns { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 540px) { .segment-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .checkpoint-grid { grid-template-columns: minmax(0, 1fr); } }
+.workspace-tabs { display: flex; flex-wrap: nowrap; gap: 6px; overflow-x: auto; padding: 4px 0 16px; margin-bottom: 10px; }
+.workspace-tabs button { flex: 0 0 auto; background: transparent; color: var(--muted); border: 1px solid transparent; padding: 10px 15px; }
+.workspace-tabs button[aria-selected="true"] { color: var(--accent); background: #e4eee5; border-color: #cbdccd; }
+.workspace-tabs button:hover { background: var(--light); }
+.filter-drawer { padding: 0; margin: 0 0 18px; border: 0; }
+.filter-drawer > summary { display: flex; justify-content: space-between; align-items: center; padding: 10px 15px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); list-style: none; }
+.filter-drawer > summary::-webkit-details-marker { display: none; }
+.filter-drawer > summary::before { content: '☷'; margin-right: 9px; }
+.filter-drawer > summary span { margin-left: auto; font-weight: 500; color: var(--muted); }
+.filter-drawer[open] > summary { border-radius: 10px 10px 0 0; }
+.filter-drawer .filter-area { border-radius: 0 0 10px 10px; border-top: 0; margin: 0; }
+.analyst-studio { margin: 18px 0 25px; }
+.analyst-studio h2 { margin: 0; font-size: clamp(1.5rem, 3.2vw, 2.1rem); letter-spacing: -.05em; }
+.analyst-studio h3 { margin: 0; font-size: 1.2rem; }
+.analyst-studio > .panel { margin-bottom: 16px; }
+.analyst-prompts { display: flex; flex-wrap: wrap; gap: 8px; margin: 15px 0; }
+.analyst-prompts button { background: var(--light); color: var(--accent); border: 1px solid #cbdccd; }
+.analyst-prompts button[aria-pressed="true"] { background: #d5e8d8; border-color: var(--accent); }
+.analyst-answer { background: #eef4ed; border-left: 3px solid var(--accent); border-radius: 5px; padding: 14px 16px; line-height: 1.55; }
+.finding-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 14px 0; }
+.finding-card { border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0; }
+.finding-card h4 { margin: 8px 0; font-size: 1rem; }
+.finding-card p { line-height: 1.5; margin: 6px 0 10px; }
+.finding-kind { display: inline-block; padding: 2px 7px; color: #285c43; background: var(--light); border-radius: 4px; font-size: .78rem; text-transform: capitalize; }
+@media (max-width: 700px) { .finding-list { grid-template-columns: minmax(0, 1fr); } }

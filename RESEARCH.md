@@ -19,4 +19,17 @@ Microsoft’s accessible reporting workflow combines keyboard navigation, visibl
 
 ## Scope and trade-offs
 
-This comparison used vendor documentation and direct inspection of the retail dashboard. It did not include user interviews or controlled usability testing. The implementation prioritizes a no-login investigation that works with a public sample or a local CSV. Shared private datasets, server refresh schedules, and collaborative workspaces would require an account and data-access design beyond the existing static deployment.
+This comparison used vendor documentation and direct inspection of the retail dashboard. It did not include user interviews or controlled usability testing. The dashboard now has a public sample and private saved datasets through a separate account service.
+
+## December 2026: file analyst and next priorities
+
+| Product evidence | Applied here | Most useful next step |
+| --- | --- | --- |
+| [Power Query data profiling](https://learn.microsoft.com/power-query/data-profiling-tools) surfaces column quality, distribution, and profile. | CSV/Excel import validation and an analyst panel now flag missing buyer fields, repeated IDs, zero sales, and unusual values with row evidence. | Add a full column-profile view showing null rates, distinct counts, type mismatches, and a downloadable cleaning report. |
+| [Tableau Pulse](https://help.tableau.com/current/online/en-us/pulse_insights_platform_insight_types.htm) detects drivers, trends, contributors, and outliers, with guided questions. | The analyst offers question buttons and explains flagged discounts, monthly sales, and unit-price outliers. | Add period-over-period profit change decomposition by city, product, quantity, price, and discount, with evidence linked to the source rows. |
+| [Power BI Copilot](https://learn.microsoft.com/en-us/power-bi/create-reports/copilot-pane-summarize-content) answers report questions and links to supporting visuals. | Guided questions use deterministic calculations from the active filters and expose affected rows. | Add free-form questions only with a governed metric layer and verifiable calculations; keep the answer linked to filters and records. |
+| [dbt data tests](https://docs.getdbt.com/docs/build/data-tests) provide not-null, uniqueness, accepted-value, and relationship checks. | Required fields and duplicate rows are checked at import. | Let workspace owners save dataset-specific quality rules and thresholds, then compare each new upload against those rules. |
+| [Power BI customer-retention history](https://learn.microsoft.com/en-us/dynamics365/business-central/sales-powerbi-customer-retention-history) distinguishes new, returning, lost, and recovered buyers. | The current studio shows observed monthly buyers and simple customer groups. | Add acquisition cohorts, repeat-purchase curves, lost/recovered buyers, and retention by city and product category. |
+| [Power BI what-if parameters](https://learn.microsoft.com/power-bi/transform-model/desktop-what-if) let users adjust numeric inputs and see recalculated measures. | Current checkpoints compare observed filtered views. | Add a clearly labeled price-and-discount scenario simulator that holds demand fixed, then later estimate demand response only if enough experimental data exists. |
+
+Prioritize quality profiling and period-over-period explanation before a generative chat model. They help users trust the numbers and can run on the current free hosting. A conversational model would need explicit data-access, privacy, cost, and answer-verification controls. Detection rules can identify unusual values but cannot establish an error or its cause.

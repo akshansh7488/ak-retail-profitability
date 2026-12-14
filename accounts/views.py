@@ -46,8 +46,14 @@ def workspace(request):
             error = "Enter a dataset name and choose a CSV up to 8 MB."
         else:
             try:
-                source = upload.read().decode("utf-8-sig")
-                profile = validate_csv(source)
+                raw = upload.read()
+                if upload.name.lower().endswith(".xlsx"):
+                    source, profile = validate_xlsx(raw, request.POST.get("money_unit", "dollars"))
+                elif upload.name.lower().endswith(".csv"):
+                    source = raw.decode("utf-8-sig")
+                    profile = validate_csv(source)
+                else:
+                    raise ValueError("Choose a .csv or .xlsx file.")
                 limit = int(request.POST.get("loss_limit", "20"))
                 if not 0 <= limit <= 100:
                     raise ValueError("Choose a loss threshold from 0 to 100.")
@@ -57,7 +63,7 @@ def workspace(request):
                         raise ValueError("Your workspace holds up to five datasets.")
                     Dataset.objects.create(owner=request.user, name=name, note=note, csv=source, loss_limit=limit, **profile)
                 return redirect("workspace")
-            except (UnicodeError, ValueError, csv.Error) as exc:
+            except (UnicodeError, ValueError, csv.Error, subprocess.TimeoutExpired) as exc:
                 error = str(exc)
     return render(request, "workspace.html", {"datasets": datasets, "error": error})
 
@@ -71,6 +77,20 @@ def validate_csv(source):
     if result.returncode:
         raise ValueError(result.stderr.strip() or "Invalid CSV.")
     return json.loads(result.stdout)
+
+
+def validate_xlsx(raw, money_unit):
+    if money_unit not in ("dollars", "cents"):
+        raise ValueError("Choose whether Excel amounts are dollars or cents.")
+    result = subprocess.run(["node", "--max-old-space-size=192", "accounts/validate.mjs", "xlsx", money_unit],
+                            cwd=settings.BASE_DIR, input=raw, capture_output=True, timeout=20)
+    if result.returncode:
+        raise ValueError(result.stderr.decode("utf-8", "replace").strip() or "Invalid Excel workbook.")
+    parsed = json.loads(result.stdout)
+    source = parsed.pop("csv")
+    parsed.pop("sheet", None)
+    parsed.pop("line_items", None)
+    return source, parsed
 
 
 @never_cache

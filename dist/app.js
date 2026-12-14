@@ -2,6 +2,8 @@ import {discountBand, discountBands, discountRegression, generateOrders, group, 
 import {readOrders} from './import.js';
 import {createExploration} from './eda.js';
 import {customerProfiles, monthlyBuyers, productOpportunities} from './customers.js';
+import {auditOrders, answerAnalyst} from './analyst.js';
+import {normalizeWorkbookSheet} from './workbook.js';
 
 const root = document.querySelector('#project');
 const usd = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD', maximumFractionDigits: 0});
@@ -17,6 +19,18 @@ const metrics = {
 };
 const sample = generateOrders();
 let orders = sample;
+let excelParser;
+function loadExcelParser() {
+  if (!excelParser) excelParser = new Promise((resolve, reject) => {
+    if (window.readXlsxFile) { resolve(window.readXlsxFile); return; }
+    const script = document.createElement('script');
+    script.src = './vendor/read-excel-file.min.js';
+    script.onload = () => resolve(window.readXlsxFile);
+    script.onerror = () => reject(Error('Could not load the Excel reader. Try again or use CSV.'));
+    document.head.append(script);
+  });
+  return excelParser;
+}
 function element(tag, content, className) {
   const node = document.createElement(tag);
   if (content !== undefined) node.textContent = content;
@@ -103,7 +117,8 @@ function download(orders) {
   const fields = Object.keys(orders[0] ?? {id: 0, date: '', region: '', category: '', product: '', discount: 0, quantity: 0, sales: 0, profit: 0});
   function encode(value) {
     if (typeof value === 'number') return value;
-    const text = /^[=+@-]/.test(value) ? "'" + value : value;
+    const raw = String(value ?? '');
+    const text = /^[=+@-]/.test(raw) ? "'" + raw : raw;
     return '"' + text.replaceAll('"', '""') + '"';
   }
   const csv = [fields.join(','), ...orders.map(order => fields.map(key => encode(order[key])).join(','))].join('\r\n');
@@ -118,6 +133,14 @@ function download(orders) {
 function retail() {
   headline('Retail sales & profitability', 'Track revenue, explore margins, and see how discounts relate to profitability.');
   root.insertAdjacentHTML('beforeend', `
+    <nav class="workspace-tabs" id="tabs" aria-label="Dashboard tools" role="tablist">
+      <button type="button" role="tab" id="nav-overview" aria-controls="tab-overview" aria-selected="true">Overview</button>
+      <button type="button" role="tab" id="nav-customers" aria-controls="tab-customers" aria-selected="false">Customers</button>
+      <button type="button" role="tab" id="nav-analyst" aria-controls="tab-analyst" aria-selected="false">Analyst</button>
+      <button type="button" role="tab" id="nav-explore" aria-controls="tab-explore" aria-selected="false">Explore</button>
+      <button type="button" role="tab" id="nav-data" aria-controls="tab-data" aria-selected="false">Data</button>
+    </nav>
+    <details class="filter-drawer" id="filter-drawer"><summary>Filters <span id="active-filter-count">All orders</span></summary>
     <section class="filter-area" id="filters" aria-label="Retail filters">
       <div class="section-top"><p id="file-status" class="source-status" role="status"></p><a href="#data">Manage data</a></div>
       <div class="filters">
@@ -136,7 +159,8 @@ function retail() {
         <button id="save-checkpoint" class="secondary" type="button">Save this view</button>
         <button id="clear-checkpoints" class="secondary" type="button" hidden>Clear checkpoints</button></div>
       <div id="checkpoints" class="checkpoint-grid" aria-live="polite"></div>
-    </section>
+    </section></details>
+    <div id="tab-overview" role="tabpanel" aria-labelledby="nav-overview">
     <section class="stats" id="stats" aria-label="Key performance indicators" aria-live="polite"></section>
     <section class="panel review" aria-labelledby="review-title">
       <div class="panel-heading"><div><h2 id="review-title">Where are we losing money?</h2>
@@ -145,7 +169,7 @@ function retail() {
       <details id="records"><summary>Inspect underlying orders</summary>
         <div class="action-row"><label>Find an order or product<input id="order-query" type="search"></label>
         <label>Show<select id="outcome"><option value="loss">Loss-making orders</option><option value="all">All orders</option></select></label></div>
-        <p id="record-count" role="status" class="note"></p><div class="scroller" id="record-table" tabindex="0" aria-label="Filtered orders" role="region"></div>
+        <p id="record-count" role="status" class="note"></p><button type="button" id="clear-inspection" class="secondary compact" hidden>Show all selected orders</button><div class="scroller" id="record-table" tabindex="0" aria-label="Filtered orders" role="region"></div>
         <div class="action-row"><button type="button" id="previous" class="secondary">Previous</button><button type="button" id="next" class="secondary">Next</button></div>
       </details>
     </section>
@@ -167,7 +191,8 @@ function retail() {
     <div class="columns bottom">
       <section class="panel"><h2>Product performance</h2><p class="note">Select a product to filter the dashboard.</p><div class="scroller" id="products" tabindex="0" role="region" aria-label="Product performance table"></div></section>
       <section class="panel"><h2>Margin by discount band</h2><p class="note">Margin is total profit divided by net sales.</p><div class="scroller" id="discounts" tabindex="0" role="region" aria-label="Discount band table"></div></section>
-    </div>
+    </div></div>
+    <div id="tab-customers" role="tabpanel" aria-labelledby="nav-customers" hidden>
     <section class="customer-studio" id="customers" aria-labelledby="customer-title">
       <div class="eda-heading"><div><h2 id="customer-title">Customer behavior studio</h2>
         <p class="note">Explore observed buyers by city, customer type, product, price and month. Click a city or segment to narrow the view.</p></div>
@@ -187,17 +212,35 @@ function retail() {
         <div class="action-row"><button type="button" id="customer-prev" class="secondary">Previous</button><button type="button" id="customer-next" class="secondary">Next</button></div>
         <details><summary>How customer groups and ranking work</summary><p>First-time means one order; repeat means two or more; loyal means at least six orders and a purchase in the last 90 days; at risk means at least three orders and no purchase in the last 180 days. Monthly regular means purchases in at least three of the last six calendar months. Product opportunities exclude existing buyers of that product. Relevance adds points for purchases in the product category, recent active months and total orders. Scores are descriptive and are not forecasts.</p></details>
       </section>
-    </section>
-    <section class="eda" id="explore" aria-label="Exploratory analysis"></section>
+    </section></div>
+    <div id="tab-analyst" role="tabpanel" aria-labelledby="nav-analyst" hidden>
+      <section class="analyst-studio" id="analyst" aria-labelledby="analyst-title">
+        <div class="eda-heading"><div><h2 id="analyst-title">Your data analyst</h2><p class="note">A local, rule-based guide that reviews the current selection. Every finding shows its evidence and a next step. No paid AI account is needed.</p></div><a href="#data">Load a file</a></div>
+        <div class="panel analyst-guide"><h3>Ask a question</h3><div class="analyst-prompts">
+          <button type="button" data-question="unusual" aria-pressed="true">What looks unusual?</button>
+          <button type="button" data-question="losses" aria-pressed="false">Where are we losing money?</button>
+          <button type="button" data-question="city" aria-pressed="false">Which city buys most?</button>
+          <button type="button" data-question="next" aria-pressed="false">What should I check next?</button>
+        </div><p id="analyst-answer" class="analyst-answer" role="status">Choose a question to get a data-backed answer.</p></div>
+        <div class="panel"><div class="panel-heading"><div><h3>Findings to review</h3><p id="analyst-count" class="note"></p></div></div>
+          <div id="analyst-findings" class="finding-list"></div>
+          <details><summary>How findings are checked</summary><p>The analyst checks duplicate imports, missing customer fields, zero sales, profit above sales, losses at full price or discounts of at least 30%, category unit prices beyond 3× the interquartile range, and monthly sales more than 3.5 scaled median absolute deviations from the monthly median. A flag means investigate; it does not prove an error or a cause.</p></details>
+        </div>
+      </section>
+    </div>
+    <div id="tab-explore" role="tabpanel" aria-labelledby="nav-explore" hidden><section class="eda" id="explore" aria-label="Exploratory analysis"></section></div>
+    <div id="tab-data" role="tabpanel" aria-labelledby="nav-data" hidden>
     <section class="panel data" id="data" aria-label="Order data">
       <h2>Order data</h2>
-      <p class="note">Import your own orders or export the current selection. CSV imports are processed in your browser.</p>
-      <div class="action-row"><label>Order CSV<input id="order-file" type="file" accept=".csv,text/csv" aria-describedby="import-status"></label>
+      <p class="note">Import CSV or Excel (.xlsx), choose an Excel worksheet, or export the current selection. Files selected here stay in your browser unless you save them to a signed-in workspace.</p>
+      <div class="action-row"><label>Order CSV or Excel<input id="order-file" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-describedby="import-status"></label>
+      <label id="sheet-picker" hidden>Worksheet<select id="sheet"></select></label>
+      <label id="excel-units" hidden>Excel sales and profit<select id="money-unit"><option value="dollars">USD dollars</option><option value="cents">USD cents</option></select></label>
       <button id="restore" type="button" class="secondary">Load sample orders</button>
       <button id="export" type="button">Export filtered CSV</button></div>
       <p class="note" id="import-status" role="status"></p>
-      <details><summary>CSV format</summary><p>Columns <code>id,date,region,category,product,discount,quantity,sales,profit</code>. Optional <code>customer_id,city,customer_type</code> enable customer analysis. Use YYYY-MM-DD dates, discount from 0 to 1, and sales and profit in USD cents. For dollar amounts, use <code>sales_usd,profit_usd</code> instead. Use a unique ID per order and up to 50,000 rows or 8 MB. Customer IDs can be pseudonyms; do not upload names or contact details.</p></details>
-    </section>
+      <details><summary>File format and privacy</summary><p>CSV columns: <code>id,date,region,category,product,discount,quantity,sales,profit</code>. Optional <code>customer_id,city,customer_type</code> enable customer analysis. CSV sales and profit are USD cents; use <code>sales_usd,profit_usd</code> for dollars. Excel can use names such as Order ID, Order Date, Product Name, Segment, Sales and Profit; select whether Excel amounts are dollars or cents. Excel dates should be actual date cells or YYYY-MM-DD. Repeated order IDs on different Excel lines receive unique row suffixes. Limit: 50,000 rows or 8 MB. Use pseudonymous customer IDs; do not upload names or contact details.</p></details>
+    </section></div>
   `);
   const year = root.querySelector('#year');
   const region = root.querySelector('#region');
@@ -209,6 +252,10 @@ function retail() {
   const priceMax = root.querySelector('#price-max');
   const discount = root.querySelector('#discount');
   const source = root.querySelector('#order-file');
+  const sheetPicker = root.querySelector('#sheet-picker');
+  const sheetSelect = root.querySelector('#sheet');
+  const excelUnits = root.querySelector('#excel-units');
+  const moneyUnit = root.querySelector('#money-unit');
   const status = root.querySelector('#file-status');
   const exporter = root.querySelector('#export');
   const importStatus = root.querySelector('#import-status');
@@ -223,6 +270,12 @@ function retail() {
   let visible = orders;
   let duplicates = 0;
   let checkpoints = [];
+  let workbookSheets = null;
+  let lineItems = 0;
+  let activeTab = 'overview';
+  let inspectionIds = null;
+  let currentQuestion = 'unusual';
+  let findings = [];
   const explore = createExploration(root.querySelector('#explore'), (regionName, categoryName) => {
     const priorProduct = product.value;
     region.value = regionName;
@@ -234,10 +287,76 @@ function retail() {
   });
 
   const field = id => document.getElementById(id);
+  const tabNames = ['overview', 'customers', 'analyst', 'explore', 'data'];
+  function activateTab(name, updateHash = false) {
+    if (!tabNames.includes(name)) return;
+    activeTab = name;
+    for (const item of tabNames) {
+      const selected = item === name;
+      field('tab-' + item).hidden = !selected;
+      field('nav-' + item).setAttribute('aria-selected', String(selected));
+      field('nav-' + item).tabIndex = selected ? 0 : -1;
+    }
+    if (updateHash) history.replaceState(null, '', location.pathname + location.search + '#' + name);
+    if (name === 'explore') explore(visible, duplicates);
+  }
+  for (const name of tabNames) field('nav-' + name).addEventListener('click', () => activateTab(name, true));
+  field('tabs').addEventListener('keydown', event => {
+    if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+    event.preventDefault();
+    const offset = event.key === 'ArrowRight' ? 1 : -1;
+    const next = tabNames[(tabNames.indexOf(activeTab) + offset + tabNames.length) % tabNames.length];
+    activateTab(next, true);
+    field('nav-' + next).focus();
+  });
+  function fromHash() {
+    const target = location.hash.slice(1);
+    if (target === 'filters') { field('filter-drawer').open = true; return; }
+    const selected = {drivers: 'overview', customers: 'customers', analyst: 'analyst', explore: 'explore', data: 'data'}[target] || target;
+    if (tabNames.includes(selected)) activateTab(selected);
+  }
+  window.addEventListener('hashchange', fromHash);
+  root.addEventListener('click', event => {
+    if (event.target.closest('a[href="#filters"]')) field('filter-drawer').open = true;
+  });
   const shareButton = field('share-view');
   const controls = [year, region, category, product, city, customerType, priceMin, priceMax, discount, metric];
   let sortedOrders = [];
   let page = 0;
+  function renderAnalyst() {
+    findings = auditOrders(visible, {duplicates, lineItems});
+    field('analyst-answer').textContent = answerAnalyst(currentQuestion, visible, findings);
+    field('analyst-count').textContent = findings.length
+      ? findings.length + ' findings from ' + number.format(visible.length) + ' selected rows. These are checks, not confirmed errors.'
+      : 'No rule-based findings in ' + number.format(visible.length) + ' selected rows.';
+    field('analyst-findings').replaceChildren(...(findings.length ? findings.map(item => {
+      const card = element('article', undefined, 'finding-card');
+      card.append(element('span', item.kind, 'finding-kind'), element('h4', item.title),
+        element('p', item.detail), element('p', 'Next step: ' + item.next, 'note'));
+      if (item.ids.length) {
+        const inspect = element('button', 'Inspect ' + number.format(item.ids.length) + ' rows', 'secondary compact');
+        inspect.type = 'button';
+        inspect.onclick = () => {
+          inspectionIds = new Set(item.ids);
+          field('order-query').value = '';
+          field('outcome').value = 'all';
+          field('records').open = true;
+          page = 0;
+          activateTab('overview', true);
+          showRecords();
+          field('records').scrollIntoView({behavior: 'smooth', block: 'start'});
+        };
+        card.append(inspect);
+      }
+      return card;
+    }) : [element('p', 'No flagged rows in this selection. Try a different filter or upload another file.', 'empty')]));
+  }
+  field('analyst').querySelectorAll('[data-question]').forEach(button => button.addEventListener('click', () => {
+    currentQuestion = button.dataset.question;
+    field('analyst-answer').textContent = answerAnalyst(currentQuestion, visible, findings);
+    field('analyst').querySelectorAll('[data-question]').forEach(item =>
+      item.setAttribute('aria-pressed', String(item === button)));
+  }));
   let customerPage = 0;
   let selectedSegment = '';
   const priceMatches = order => {
@@ -379,6 +498,7 @@ function retail() {
     if (!field('records').open) return;
     const query = field('order-query').value.trim().toLowerCase();
     const matches = sortedOrders.filter(row =>
+      (!inspectionIds || inspectionIds.has(String(row.id))) &&
       (field('outcome').value === 'all' || row.profit < 0) &&
       (!query || String(row.id).toLowerCase().includes(query) || row.product.toLowerCase().includes(query)));
     const start = page * 15;
@@ -389,6 +509,7 @@ function retail() {
       matches.slice(start, start + 15).map(row => [row.id, row.date, row.product, row.region, money(row.sales), money(row.profit), share(row.discount)]));
     field('previous').disabled = page === 0;
     field('next').disabled = start + 15 >= matches.length;
+    field('clear-inspection').hidden = !inspectionIds;
   }
   function resetRecords() {
     page = 0;
@@ -399,6 +520,7 @@ function retail() {
   field('records').addEventListener('toggle', showRecords);
   field('previous').onclick = () => { page--; showRecords(); };
   field('next').onclick = () => { page++; showRecords(); };
+  field('clear-inspection').onclick = () => { inspectionIds = null; page = 0; showRecords(); };
   shareButton.onclick = async () => {
     if (orders !== sample) return;
     const url = new URL(location.pathname, location.origin);
@@ -415,6 +537,7 @@ function retail() {
   };
 
   function render() {
+    inspectionIds = null;
     const contextOrders = orders.filter(contextMatches);
     const selectedIds = selectedSegment
       ? new Set(customerProfiles(contextOrders).filter(row => row.segment === selectedSegment).map(row => row.id)) : null;
@@ -424,6 +547,9 @@ function retail() {
       (!selectedIds || selectedIds.has(order.customer_id)));
     exporter.disabled = !visible.length;
     clear.disabled = ![year, region, category, product, city, customerType, priceMin, priceMax, discount].some(filter => filter.value) && !quarter && !selectedSegment;
+    const activeFilters = [year, region, category, product, city, customerType, priceMin, priceMax, discount]
+      .filter(control => control.value).length + Number(Boolean(quarter)) + Number(Boolean(selectedSegment));
+    field('active-filter-count').textContent = activeFilters ? activeFilters + ' active' : 'All orders';
     sortedOrders = [...visible].sort((a, b) => a.profit - b.profit);
     const losses = visible.filter(row => row.profit < 0);
     const biggest = group(losses, row => row.product).sort((a, b) => a.profit - b.profit)[0];
@@ -487,7 +613,8 @@ function retail() {
         return [link, money(row.sales), money(row.profit), share(row.margin)];
       }));
     renderCustomers(contextOrders);
-    explore(visible, duplicates);
+    renderAnalyst();
+    if (activeTab === 'explore') explore(visible, duplicates);
   }
 
   function options(select, label, values) {
@@ -499,6 +626,9 @@ function retail() {
   }
   function refresh(message) {
     checkpoints = [];
+    currentQuestion = 'unusual';
+    field('analyst').querySelectorAll('[data-question]').forEach(button =>
+      button.setAttribute('aria-pressed', String(button.dataset.question === 'unusual')));
     options(year, 'All years', orders.map(order => order.date.slice(0, 4)));
     options(region, 'All regions', orders.map(order => order.region));
     options(category, 'All categories', orders.map(order => order.category));
@@ -513,6 +643,7 @@ function retail() {
     customerPage = 0;
     for (const control of [year, region, category, product, city, customerType, priceMin, priceMax, discount]) control.value = '';
     status.textContent = message;
+    inspectionIds = null;
     render();
   }
   function reset() {
@@ -520,8 +651,30 @@ function retail() {
     source.value = '';
     orders = sample;
     duplicates = 0;
+    lineItems = 0;
+    workbookSheets = null;
+    sheetPicker.hidden = true;
+    excelUnits.hidden = true;
     importStatus.textContent = '';
     refresh('Sample dataset · 10,000 synthetic orders');
+  }
+  function importWorkbookSheet() {
+    if (!workbookSheets) return;
+    try {
+      const selected = workbookSheets[Number(sheetSelect.value)];
+      const normalized = normalizeWorkbookSheet(selected.data, {moneyUnit: moneyUnit.value});
+      const loaded = readOrders(normalized.csv);
+      orders = loaded.orders;
+      duplicates = loaded.duplicates;
+      lineItems = normalized.lineItems;
+      importStatus.textContent = 'Imported worksheet “' + selected.sheet + '”. ' +
+        (lineItems ? number.format(lineItems) + ' repeated order IDs kept as line items. ' : '') +
+        'The analyst is ready to review this file.';
+      refresh(source.files[0].name + ' · ' + selected.sheet + ' · ' + number.format(orders.length) + ' rows');
+      activateTab('analyst', true);
+    } catch (error) {
+      importStatus.textContent = error.message + ' The previous data is still displayed.';
+    }
   }
   source.addEventListener('change', async () => {
     const file = source.files[0];
@@ -529,17 +682,43 @@ function retail() {
     const request = ++revision;
     try {
       if (file.size > 8000000) throw Error('Select a file up to 8 MB.');
+      if (/\.xlsx$/i.test(file.name)) {
+        importStatus.textContent = 'Reading Excel workbook…';
+        const readWorkbook = await loadExcelParser();
+        const sheets = await readWorkbook(await file.arrayBuffer());
+        if (request !== revision) return;
+        if (!sheets.length) throw Error('This workbook has no readable worksheets.');
+        workbookSheets = sheets;
+        sheetSelect.replaceChildren(...sheets.map((sheet, index) => new Option(sheet.sheet, String(index))));
+        const firstValid = sheets.findIndex(sheet => {
+          try { readOrders(normalizeWorkbookSheet(sheet.data).csv); return true; } catch { return false; }
+        });
+        if (firstValid >= 0) sheetSelect.value = String(firstValid);
+        moneyUnit.value = 'dollars';
+        sheetPicker.hidden = sheets.length < 2;
+        excelUnits.hidden = false;
+        importWorkbookSheet();
+        return;
+      }
+      if (!/\.csv$/i.test(file.name)) throw Error('Choose a .csv or .xlsx file. Legacy .xls files should be saved as .xlsx.');
+      workbookSheets = null;
+      sheetPicker.hidden = true;
+      excelUnits.hidden = true;
       const loaded = readOrders(await file.text());
       if (request !== revision) return;
       orders = loaded.orders;
       duplicates = loaded.duplicates;
-      importStatus.textContent = 'Import complete.';
+      lineItems = 0;
+      importStatus.textContent = 'Import complete. The analyst is ready to review this file.';
       refresh(file.name + ' · ' + number.format(orders.length) + ' unique orders' +
         (loaded.duplicates ? ' · ' + loaded.duplicates + ' duplicate rows removed' : ''));
+      activateTab('analyst', true);
     } catch (error) {
       if (request === revision) importStatus.textContent = error.message + ' The previous data is still displayed.';
     }
   });
+  sheetSelect.addEventListener('change', importWorkbookSheet);
+  moneyUnit.addEventListener('change', importWorkbookSheet);
 
   category.addEventListener('change', productOptions);
   for (const filter of [year, region, category, product, city, customerType, priceMin, priceMax, discount]) filter.addEventListener('change', () => {
@@ -564,7 +743,7 @@ function retail() {
   });
   metric.addEventListener('change', render);
   exporter.addEventListener('click', () => download(visible));
-  root.querySelector('#restore').addEventListener('click', reset);
+  root.querySelector('#restore').addEventListener('click', () => { reset(); activateTab('overview', true); });
   reset();
   const params = new URLSearchParams(location.search);
   const savedId = params.get('dataset');
@@ -594,6 +773,7 @@ function retail() {
     if (sample.some(order => quarterOf(order.date) === requested && (!year.value || order.date.startsWith(year.value)))) quarter = requested;
     render();
   }
+  fromHash();
 }
 
 

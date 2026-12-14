@@ -2,7 +2,11 @@
 
 [Open the dashboard on Render](https://ak-retail-profitability.onrender.com)
 
-Track net sales, profit, weighted margin, and order count on 10,000 reproducible synthetic orders or your own CSV. Filter by year, region, category, product, city, customer type, unit selling price, or discount band. Select a quarter to view its months and limit the dashboard and CSV export to that quarter. Toggle the chart between net sales, profit, and margin.
+Track net sales, profit, weighted margin, and order count on 10,000 reproducible synthetic orders or your own CSV or Excel (.xlsx). The dashboard uses separate Overview, Customers, Analyst, Explore, and Data tabs. A compact filter drawer is available from every tab. Filter by year, region, category, product, city, customer type, unit selling price, or discount band. Select a quarter to view its months and limit the dashboard and CSV export to that quarter.
+
+## File analyst
+
+The Analyst tab reviews the active selection and answers four guided questions about unusual values, losses, city demand, and next checks. Its rules flag duplicate imports, missing customer fields, zero sales, profit exceeding sales, losses without discounts or with high discounts, category unit-price outliers, and unusual monthly sales. Each finding names the rule, gives a next step, and opens the affected order rows. These are deterministic checks and cannot prove an error or its cause. No paid model call or external file transfer is needed for public browser imports.
 
 ## Customer behavior studio
 
@@ -46,6 +50,8 @@ id,date,region,category,product,discount,quantity,sales,profit,customer_id,city,
 
 The last three columns are optional. City is treated as the order's city and can change for a customer; the customer list displays the city and type from their most recent order. Avoid putting names, email addresses, or phone numbers into customer IDs. CSV imports are processed in your browser unless you choose to upload a dataset to a signed-in workspace.
 
+Excel `.xlsx` imports can select a worksheet and whether sales and profit values are dollars or cents. Common headings such as Order ID, Order Date, Product Name, Customer ID, City, and Segment are mapped to dashboard fields. Excel date cells and repeated order IDs on separate product lines are supported; order counts then represent line items. Legacy `.xls` files should be saved as `.xlsx` or CSV. Formulas should have saved values in the workbook. Signed-in workspaces also accept `.xlsx` and convert the first valid order sheet to private CSV storage.
+
 For offline analysis, export the desired selection from the dashboard. The SQL loader accepts exports with positive integer order IDs. It validates the data and creates SQLite KPI views by category and discount. Install pandas in your Python environment to run the regression script on the resulting database.
 
 ```sh
@@ -64,6 +70,7 @@ For local development install Node 22 and Python 3.13, then run:
 python3 -m venv .venv
 . .venv/bin/activate
 pip install -r requirements.txt
+npm ci
 export SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
 python manage.py migrate
 python manage.py runserver

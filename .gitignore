@@ -2,5 +2,6 @@ __pycache__/
 *.pyc
 outputs/
 .venv/
+node_modules/
 .env
 *.sqlite3
