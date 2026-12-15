@@ -14,6 +14,7 @@ const aliases = {
 };
 
 const required = ['id', 'date', 'region', 'category', 'product', 'discount', 'quantity', 'sales', 'profit'];
+const essential = ['date', 'product', 'sales', 'profit'];
 const optional = ['customer_id', 'city', 'customer_type'];
 const normalize = value => String(value ?? '').trim().toLowerCase().replace(/[\s_-]+/g, ' ');
 
@@ -54,30 +55,43 @@ function encode(value) {
   return '"' + text.replaceAll('"', '""') + '"';
 }
 
-export function normalizeWorkbookSheet(rows, {moneyUnit = 'dollars'} = {}) {
+export function inspectWorkbookSheet(rows, {headerRow} = {}) {
   if (!Array.isArray(rows) || !rows.length) throw Error('This sheet is empty.');
   let best = {index: 0, mapped: {}, score: -1};
-  for (let index = 0; index < Math.min(rows.length, 20); index++) {
+  const start = headerRow ? Number(headerRow) - 1 : 0;
+  const end = headerRow ? start + 1 : Math.min(rows.length, 50);
+  if (!Number.isInteger(start) || start < 0 || start >= rows.length) throw Error('Choose a header row that exists in the worksheet.');
+  for (let index = start; index < end; index++) {
     const mapped = columns(rows[index] || []);
-    const score = required.filter(field => mapped[field] !== undefined).length;
+    const score = essential.filter(field => mapped[field] !== undefined).length * 2 +
+      [...required, ...optional].filter(field => mapped[field] !== undefined).length;
     if (score > best.score) best = {index, mapped, score};
   }
-  const missing = required.filter(field => best.mapped[field] === undefined);
-  if (missing.length) throw Error('Missing required columns: ' + missing.join(', ') + '. Check the sheet header.');
-  const fields = [...required, ...optional.filter(field => best.mapped[field] !== undefined)];
-  const header = rows[best.index];
+  return {headerRow: best.index + 1, headers: rows[best.index] || [], mapped: best.mapped};
+}
+
+export function normalizeWorkbookSheet(rows, {moneyUnit = 'dollars', headerRow, mapping} = {}) {
+  const inspection = inspectWorkbookSheet(rows, {headerRow});
+  const mapped = {...inspection.mapped, ...mapping};
+  const missing = essential.filter(field => mapped[field] === undefined || mapped[field] === null || mapped[field] === '');
+  if (missing.length) throw Error('Map these required columns: ' + missing.join(', ') + '.');
+  const selected = Object.values(mapped).filter(value => value !== undefined && value !== null && value !== '');
+  if (new Set(selected).size !== selected.length) throw Error('Each mapped field needs a different column.');
+  const fields = [...required, ...optional.filter(field => mapped[field] !== undefined && mapped[field] !== '')];
+  const header = inspection.headers;
   const dollars = moneyUnit === 'dollars';
-  const sourceDollars = field => normalize(header[best.mapped[field]]).endsWith(' usd');
+  const sourceDollars = field => mapped[field] !== undefined && normalize(header[mapped[field]]).endsWith(' usd');
   const seen = new Map();
   const usedIds = new Set();
   let lineItems = 0;
   const lines = [fields.join(',')];
-  for (let index = best.index + 1; index < rows.length; index++) {
+  for (let index = inspection.headerRow; index < rows.length; index++) {
     const source = rows[index] || [];
     if (!source.some(cell => cell !== null && cell !== undefined && String(cell).trim())) continue;
     if (lines.length > 50000) throw Error('The worksheet must contain no more than 50,000 data rows.');
     const cells = fields.map(field => {
-      let value = source[best.mapped[field]];
+      let value = mapped[field] === undefined || mapped[field] === '' ?
+        {id: 'row-' + (index + 1), region: 'Unspecified', category: 'Unspecified', discount: 0, quantity: 1}[field] : source[mapped[field]];
       if (field === 'date' && typeof value === 'number') value = excelDate(value);
       if (field === 'sales' || field === 'profit') return amount(value, dollars || sourceDollars(field));
       if (field === 'discount' && typeof value === 'string' && /^\s*\d+(?:\.\d+)?%\s*$/.test(value))
@@ -104,5 +118,5 @@ export function normalizeWorkbookSheet(rows, {moneyUnit = 'dollars'} = {}) {
     }
     lines.push(cells.map(encode).join(','));
   }
-  return {csv: lines.join('\n'), headerRow: best.index + 1, lineItems, rowCount: lines.length - 1};
+  return {csv: lines.join('\n'), headerRow: inspection.headerRow, lineItems, rowCount: lines.length - 1};
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import XLSX from '@e965/xlsx';
 import {readFileSync} from 'node:fs';
 import {readOrders} from '../dist/import.js';
-import {normalizeWorkbookSheet} from '../dist/workbook.js';
+import {inspectWorkbookSheet, normalizeWorkbookSheet} from '../dist/workbook.js';
 import {auditOrders, answerAnalyst} from '../dist/analyst.js';
 import {answerSales, answerDocument} from '../dist/query.js';
 
@@ -29,7 +29,30 @@ test('Excel money-unit choice and missing columns are explicit', async () => {
   const workbook = sheets('tests/fixtures/retail.xlsx');
   const cents = readOrders(normalizeWorkbookSheet(workbook[1].data, {moneyUnit:'cents'}).csv).orders;
   assert.equal(cents[0].sales, 21);
-  assert.throws(() => normalizeWorkbookSheet(workbook[0].data), /Missing required columns/);
+  assert.throws(() => normalizeWorkbookSheet(workbook[0].data), /Map these required columns/);
+});
+
+test('custom Excel column mapping analyzes a small profit file without optional fields', () => {
+  const rows = [['Store sales report'], ['When', 'Item label', 'Revenue value', 'Net result'],
+    ['2026-04-02', 'Mug', 14.5, 3.25], ['2026-04-03', 'Pen', 8, -1]];
+  assert.equal(inspectWorkbookSheet(rows, {headerRow: 2}).headerRow, 2);
+  const normalized = normalizeWorkbookSheet(rows, {headerRow: 2,
+    mapping: {date: 0, product: 1, sales: 2, profit: 3}});
+  const {orders} = readOrders(normalized.csv);
+  assert.equal(orders.length, 2);
+  assert.deepEqual(orders.map(row => row.id), ['row-3', 'row-4']);
+  assert.equal(orders[0].region, 'Unspecified');
+  assert.equal(orders[0].sales, 1450);
+  assert.equal(orders[1].profit, -100);
+});
+
+test('downloadable practice Excel and CSV contain the same 500 orders', () => {
+  const workbook = sheets('dist/downloads/retail-practice-500.xlsx');
+  const excel = readOrders(normalizeWorkbookSheet(workbook[1].data).csv).orders;
+  const csv = readOrders(readFileSync('dist/downloads/retail-practice-500.csv', 'utf8')).orders;
+  assert.equal(excel.length, 500);
+  assert.equal(csv.length, 500);
+  assert.deepEqual(excel, csv);
 });
 
 test('legacy XLS workbook imports the same orders and dates', () => {

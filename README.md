@@ -2,6 +2,8 @@
 
 [Open the dashboard on Render](https://ak-retail-profitability.onrender.com)
 
+Download a practice dataset: [Excel (500 synthetic orders)](https://ak-retail-profitability.onrender.com/downloads/retail-practice-500.xlsx) or [CSV (500 synthetic orders)](https://ak-retail-profitability.onrender.com/downloads/retail-practice-500.csv). The Data tab also links to both files.
+
 Track net sales, profit, weighted margin, and order count on 10,000 reproducible synthetic orders or your own CSV or Excel (.xls or .xlsx). The dashboard uses separate Overview, Customers, Analyst, Explore, and Data tabs. A compact filter drawer is available from every tab. Filter by year, region, category, product, city, customer type, unit selling price, or discount band. Select a quarter to view its months and limit the dashboard and CSV export to that quarter.
 
 ## File analyst
@@ -52,7 +54,9 @@ id,date,region,category,product,discount,quantity,sales,profit,customer_id,city,
 
 The last three columns are optional. City is treated as the order's city and can change for a customer; the customer list displays the city and type from their most recent order. Avoid putting names, email addresses, or phone numbers into customer IDs. CSV imports are processed in your browser unless you choose to upload a dataset to a signed-in workspace.
 
-Excel `.xls` and `.xlsx` imports can select a worksheet and whether sales and profit values are dollars or cents. Common headings such as Order ID, Order Date, Product Name, Customer ID, City, and Segment are mapped to dashboard fields. Excel date cells and repeated order IDs on separate product lines are supported; order counts then represent line items. Formulas should have saved values in the workbook. Signed-in workspaces also accept both Excel formats and convert the first valid order sheet to private CSV storage.
+Excel `.xls` and `.xlsx` imports can select a worksheet and whether sales and profit values are dollars or cents. Common headings such as Order ID, Order Date, Product Name, Customer ID, City, and Segment are mapped automatically. If a workbook uses different headings or a title row, open **Check Excel columns** in the Data tab, set the header row, match date, product, sales, and profit, then choose **Analyze this worksheet**. Missing order ID, region, category, discount, or quantity use documented defaults. Excel date cells and repeated order IDs on separate product lines are supported; order counts then represent line items. Formulas should have saved values in the workbook. Signed-in workspaces also accept both Excel formats and convert the first valid order sheet to private CSV storage. For a manually mapped workbook, export the normalized CSV from the dashboard before saving it to a workspace.
+
+The banner above the filters always names the active sales source. A successful browser import switches to Overview and updates sales and profit. If an import fails, the Data tab shows the reason and the banner says the previous dataset is still active. Browser imports clear on reload; use a signed-in workspace for saved datasets.
 
 For offline analysis, export the desired selection from the dashboard. The SQL loader accepts exports with positive integer order IDs. It validates the data and creates SQLite KPI views by category and discount. Install pandas in your Python environment to run the regression script on the resulting database.
 

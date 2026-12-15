@@ -3,7 +3,7 @@ import {readOrders} from './import.js';
 import {createExploration} from './eda.js';
 import {customerProfiles, monthlyBuyers, productOpportunities} from './customers.js';
 import {auditOrders, answerAnalyst} from './analyst.js';
-import {normalizeWorkbookSheet} from './workbook.js';
+import {inspectWorkbookSheet, normalizeWorkbookSheet} from './workbook.js?v=2';
 import {answerSales, answerDocument} from './query.js';
 import {readPdf} from './pdf-reader.js?v=2';
 
@@ -142,9 +142,9 @@ function retail() {
       <button type="button" role="tab" id="nav-explore" aria-controls="tab-explore" aria-selected="false">Explore</button>
       <button type="button" role="tab" id="nav-data" aria-controls="tab-data" aria-selected="false">Data</button>
     </nav>
+    <div class="source-banner"><p id="file-status" class="source-status" role="status"></p><div><a href="#data">Upload data</a><a href="#analyst">Ask your data</a></div></div>
     <details class="filter-drawer" id="filter-drawer"><summary>Filters <span id="active-filter-count">All orders</span></summary>
     <section class="filter-area" id="filters" aria-label="Retail filters">
-      <div class="section-top"><p id="file-status" class="source-status" role="status"></p><a href="#data">Manage data</a></div>
       <div class="filters">
         <label>Year<select id="year"></select></label>
         <label>Region<select id="region"></select></label>
@@ -239,13 +239,17 @@ function retail() {
     <div id="tab-data" role="tabpanel" aria-labelledby="nav-data" hidden>
     <section class="panel data" id="data" aria-label="Order data">
       <h2>Order data</h2>
-      <p class="note">Import CSV, Excel (.xlsx or .xls), or a text-based PDF. Excel becomes sales data; a PDF becomes a searchable document in Ask your data. Files selected here stay in your browser unless you save a sales file to a signed-in workspace.</p>
+      <p class="note">Upload your CSV or Excel to replace the demo orders in every tab. A text-based PDF can be searched, but it does not replace sales data. Browser imports clear on reload; save a sales file in your signed-in workspace to reopen it later.</p>
       <div class="action-row"><label>Order file or PDF<input id="order-file" type="file" accept=".csv,.xlsx,.xls,.pdf,text/csv,application/pdf,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-describedby="import-status"></label>
       <label id="sheet-picker" hidden>Worksheet<select id="sheet"></select></label>
       <label id="excel-units" hidden>Excel sales and profit<select id="money-unit"><option value="dollars">USD dollars</option><option value="cents">USD cents</option></select></label>
       <button id="restore" type="button" class="secondary">Load sample orders</button>
       <button id="export" type="button">Export filtered CSV</button></div>
       <p class="note" id="import-status" role="status"></p>
+      <details id="mapping-panel" hidden><summary>Check Excel columns</summary><p class="note">Match the columns in your worksheet. Date, product, sales, and profit are required for profit analysis. Missing order ID, region, category, discount, or quantity use row number, Unspecified, Unspecified, 0%, or 1 respectively.</p>
+        <label>Header row number<input id="header-row" type="number" min="1" max="50" step="1" value="1"></label><div id="mapping-fields" class="mapping-grid"></div>
+        <button type="button" id="apply-mapping">Analyze this worksheet</button></details>
+      <div class="practice-downloads"><strong>Try an example file</strong><p class="note">These 500 synthetic orders are different from the built-in 10,000-order demo.</p><a href="./downloads/retail-practice-500.xlsx" download>Download Excel example</a><a href="./downloads/retail-practice-500.csv" download>Download CSV example</a></div>
       <details><summary>File format and privacy</summary><p>CSV columns: <code>id,date,region,category,product,discount,quantity,sales,profit</code>. Optional <code>customer_id,city,customer_type</code> enable customer analysis. CSV sales and profit are USD cents; use <code>sales_usd,profit_usd</code> for dollars. Excel can use names such as Order ID, Order Date, Product Name, Segment, Sales and Profit; select whether Excel amounts are dollars or cents. Excel dates should be actual date cells or YYYY-MM-DD. Repeated order IDs on different Excel lines receive unique row suffixes. Sales limits: 50,000 rows or 8 MB. Text-based PDFs can be searched by page, but PDF tables are not imported as sales data; scanned PDFs need OCR. PDF limit: 100 pages, 8 MB. Use pseudonymous customer IDs; avoid names or contact details.</p></details>
     </section></div>
   `);
@@ -263,6 +267,9 @@ function retail() {
   const sheetSelect = root.querySelector('#sheet');
   const excelUnits = root.querySelector('#excel-units');
   const moneyUnit = root.querySelector('#money-unit');
+  const mappingPanel = root.querySelector('#mapping-panel');
+  const headerRowInput = root.querySelector('#header-row');
+  const mappingFields = root.querySelector('#mapping-fields');
   const status = root.querySelector('#file-status');
   const exporter = root.querySelector('#export');
   const importStatus = root.querySelector('#import-status');
@@ -696,6 +703,8 @@ function retail() {
     customerPage = 0;
     for (const control of [year, region, category, product, city, customerType, priceMin, priceMax, discount]) control.value = '';
     status.textContent = message;
+    status.closest('.source-banner').classList.remove('error');
+    importStatus.classList.remove('error');
     inspectionIds = null;
     render();
   }
@@ -708,31 +717,74 @@ function retail() {
     workbookSheets = null;
     sheetPicker.hidden = true;
     excelUnits.hidden = true;
+    mappingPanel.hidden = true;
+    chatSource.value = 'sales';
+    chatSource.dispatchEvent(new Event('change'));
     importStatus.textContent = '';
-    refresh('Sample dataset · 10,000 synthetic orders');
+    refresh('Demo dataset · 10,000 synthetic orders. Upload your file to analyze your own sales.');
+  }
+  const columnFields = [
+    ['date', 'Order date *'], ['product', 'Product *'], ['sales', 'Sales *'], ['profit', 'Profit *'],
+    ['id', 'Order ID'], ['region', 'Region'], ['category', 'Category'], ['discount', 'Discount'],
+    ['quantity', 'Quantity'], ['customer_id', 'Customer ID'], ['city', 'City'], ['customer_type', 'Customer type'],
+  ];
+  function showMapping(headerRow) {
+    if (!workbookSheets) return;
+    const selected = workbookSheets[Number(sheetSelect.value)];
+    const inspection = inspectWorkbookSheet(selected.data, {headerRow});
+    headerRowInput.value = String(inspection.headerRow);
+    mappingFields.replaceChildren(...columnFields.map(([key, label]) => {
+      const wrapper = element('label', label);
+      const select = element('select');
+      select.dataset.mapField = key;
+      select.append(new Option('Not in file', ''));
+      inspection.headers.forEach((header, index) => select.append(new Option(
+        'Column ' + (index + 1) + ': ' + String(header ?? '').slice(0, 70), String(index))));
+      select.value = inspection.mapped[key] === undefined ? '' : String(inspection.mapped[key]);
+      wrapper.append(select);
+      return wrapper;
+    }));
+    mappingPanel.hidden = false;
+  }
+  function showImportError(message) {
+    importStatus.textContent = message + ' Your previous sales data is still displayed. Check the worksheet and column mapping below.';
+    importStatus.classList.add('error');
+    status.textContent = 'Import failed · ' + status.textContent.replace(/^Import failed · /, '');
+    status.closest('.source-banner').classList.add('error');
+    if (workbookSheets) mappingPanel.open = true;
+    activateTab('data', true);
   }
   function importWorkbookSheet() {
     if (!workbookSheets) return;
     try {
       const selected = workbookSheets[Number(sheetSelect.value)];
-      const normalized = normalizeWorkbookSheet(selected.data, {moneyUnit: moneyUnit.value});
+      const mapping = Object.fromEntries([...mappingFields.querySelectorAll('[data-map-field]')]
+        .map(select => [select.dataset.mapField, select.value === '' ? undefined : Number(select.value)]));
+      const normalized = normalizeWorkbookSheet(selected.data, {moneyUnit: moneyUnit.value,
+        headerRow: Number(headerRowInput.value), mapping});
       const loaded = readOrders(normalized.csv);
       orders = loaded.orders;
       duplicates = loaded.duplicates;
       lineItems = normalized.lineItems;
       importStatus.textContent = 'Imported worksheet “' + selected.sheet + '”. ' +
         (lineItems ? number.format(lineItems) + ' repeated order IDs kept as line items. ' : '') +
-        'The analyst is ready to review this file.';
-      refresh(source.files[0].name + ' · ' + selected.sheet + ' · ' + number.format(orders.length) + ' rows');
-      activateTab('analyst', true);
+        'Your file is now active in every dashboard tab.';
+      mappingPanel.open = false;
+      refresh('Analyzing your file: ' + source.files[0].name + ' · ' + selected.sheet + ' · ' +
+        number.format(orders.length) + ' rows. Browser imports clear on reload.');
+      activateTab('overview', true);
     } catch (error) {
-      importStatus.textContent = error.message + ' The previous data is still displayed.';
+      showImportError(error.message);
     }
   }
   source.addEventListener('change', async () => {
     const file = source.files[0];
     if (!file) return;
     const request = ++revision;
+    workbookSheets = null;
+    mappingPanel.hidden = true;
+    sheetPicker.hidden = true;
+    excelUnits.hidden = true;
     try {
       if (file.size > 8000000) throw Error('Select a file up to 8 MB.');
       if (/\.pdf$/i.test(file.name)) {
@@ -745,8 +797,10 @@ function retail() {
         pdfOption.textContent = 'PDF · ' + file.name.slice(0, 50);
         chatSource.value = 'pdf';
         chatSource.dispatchEvent(new Event('change'));
+        workbookSheets = null;
         sheetPicker.hidden = true;
         excelUnits.hidden = true;
+        mappingPanel.hidden = true;
         importStatus.textContent = 'PDF ready: ' + pages.length + ' page' + (pages.length === 1 ? '' : 's') + ' with searchable text. Ask about it in the Analyst tab. Sales data is unchanged.';
         activateTab('analyst', true);
         return;
@@ -765,9 +819,11 @@ function retail() {
           try { readOrders(normalizeWorkbookSheet(sheet.data).csv); return true; } catch { return false; }
         });
         if (firstValid >= 0) sheetSelect.value = String(firstValid);
+        else sheetSelect.value = '0';
         moneyUnit.value = 'dollars';
         sheetPicker.hidden = sheets.length < 2;
         excelUnits.hidden = false;
+        showMapping();
         importWorkbookSheet();
         return;
       }
@@ -775,20 +831,26 @@ function retail() {
       workbookSheets = null;
       sheetPicker.hidden = true;
       excelUnits.hidden = true;
+      mappingPanel.hidden = true;
       const loaded = readOrders(await file.text());
       if (request !== revision) return;
       orders = loaded.orders;
       duplicates = loaded.duplicates;
       lineItems = 0;
       importStatus.textContent = 'Import complete. The analyst is ready to review this file.';
-      refresh(file.name + ' · ' + number.format(orders.length) + ' unique orders' +
+      refresh('Analyzing your file: ' + file.name + ' · ' + number.format(orders.length) + ' unique orders' +
         (loaded.duplicates ? ' · ' + loaded.duplicates + ' duplicate rows removed' : ''));
-      activateTab('analyst', true);
+      activateTab('overview', true);
     } catch (error) {
-      if (request === revision) importStatus.textContent = error.message + ' The previous data is still displayed.';
+      if (request === revision) showImportError(error.message);
     }
   });
-  sheetSelect.addEventListener('change', importWorkbookSheet);
+  sheetSelect.addEventListener('change', () => { showMapping(); importWorkbookSheet(); });
+  headerRowInput.addEventListener('change', () => {
+    try { showMapping(Number(headerRowInput.value)); }
+    catch (error) { showImportError(error.message); }
+  });
+  field('apply-mapping').addEventListener('click', importWorkbookSheet);
   moneyUnit.addEventListener('change', importWorkbookSheet);
 
   category.addEventListener('change', productOptions);
@@ -827,7 +889,7 @@ function retail() {
       if (request !== revision) return;
       orders = loaded.orders;
       duplicates = loaded.duplicates;
-      refresh('Private workspace · ' + number.format(orders.length) + ' orders');
+      refresh('Analyzing saved workspace data · ' + number.format(orders.length) + ' orders');
     }).catch(error => {
       if (request === revision) status.textContent = error.message + ' Showing sample orders.';
     });

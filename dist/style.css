@@ -51,6 +51,11 @@ nav a:hover, footer a:hover { text-decoration: underline; }
 .section-top a { font-size: .875rem; font-weight: 650; }
 .source-status { color: var(--muted); font-size: .9rem; margin: 0; overflow-wrap: anywhere; }
 .source-status::before { content: ""; display: inline-block; width: 8px; height: 8px; background: #5e8a64; border-radius: 50%; margin-right: 8px; }
+.source-banner { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 7px 16px; margin: 0 0 13px; padding: 10px 15px; background: #eaf2e9; border: 1px solid #d4e3d3; border-radius: 10px; }
+.source-banner .source-status { color: var(--ink); font-weight: 650; }
+.source-banner div { display: flex; flex-wrap: wrap; gap: 12px; font-size: .85rem; font-weight: 700; }
+.source-banner.error { background: #fff1ed; border-color: #e8baae; }
+.source-banner.error .source-status::before { background: #b85b50; }
 .panel, .stat, .filter-area { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; min-width: 0; }
 .filter-area { margin-bottom: 16px; padding: 15px 18px; }
 .filters { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: end; gap: 10px; }
@@ -140,6 +145,12 @@ tbody tr:last-child td { border-bottom: 0; }
 .chat-exchange p:last-child { margin-bottom: 0; }
 .chat-prompt { font-weight: 700; }
 .chat-answer { white-space: pre-wrap; }
+.mapping-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 14px 0; }
+#mapping-panel { margin: 12px 0 18px; }
+#mapping-panel > label { max-width: 160px; }
+.practice-downloads { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 16px; padding: 13px 0; margin: 8px 0; border-top: 1px solid var(--line); font-size: .9rem; }
+.practice-downloads .note { width: 100%; margin: 0; }
+#import-status.error { color: #9b3529; font-weight: 700; }
 #import-status:empty { display: none; }
 footer { color: var(--muted); font-size: .875rem; }
 code { overflow-wrap: anywhere; }
@@ -148,11 +159,13 @@ code { overflow-wrap: anywhere; }
   .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .filters button { justify-self: start; }
   .columns { grid-template-columns: minmax(0, 1fr); }
+  .mapping-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 540px) {
   .header { padding-block: 14px; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
   .panel-heading { flex-wrap: wrap; }
+  .mapping-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 .eda { margin: 32px 0 16px; }
