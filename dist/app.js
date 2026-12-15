@@ -4,6 +4,8 @@ import {createExploration} from './eda.js';
 import {customerProfiles, monthlyBuyers, productOpportunities} from './customers.js';
 import {auditOrders, answerAnalyst} from './analyst.js';
 import {normalizeWorkbookSheet} from './workbook.js';
+import {answerSales, answerDocument} from './query.js';
+import {readPdf} from './pdf-reader.js?v=2';
 
 const root = document.querySelector('#project');
 const usd = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD', maximumFractionDigits: 0});
@@ -22,10 +24,10 @@ let orders = sample;
 let excelParser;
 function loadExcelParser() {
   if (!excelParser) excelParser = new Promise((resolve, reject) => {
-    if (window.readXlsxFile) { resolve(window.readXlsxFile); return; }
+    if (window.XLSX) { resolve(window.XLSX); return; }
     const script = document.createElement('script');
-    script.src = './vendor/read-excel-file.min.js';
-    script.onload = () => resolve(window.readXlsxFile);
+    script.src = './vendor/xlsx.full.min.js';
+    script.onload = () => resolve(window.XLSX);
     script.onerror = () => reject(Error('Could not load the Excel reader. Try again or use CSV.'));
     document.head.append(script);
   });
@@ -216,12 +218,17 @@ function retail() {
     <div id="tab-analyst" role="tabpanel" aria-labelledby="nav-analyst" hidden>
       <section class="analyst-studio" id="analyst" aria-labelledby="analyst-title">
         <div class="eda-heading"><div><h2 id="analyst-title">Your data analyst</h2><p class="note">A local, rule-based guide that reviews the current selection. Every finding shows its evidence and a next step. No paid AI account is needed.</p></div><a href="#data">Load a file</a></div>
-        <div class="panel analyst-guide"><h3>Ask a question</h3><div class="analyst-prompts">
+        <div class="panel analyst-guide"><h3>Quick checks</h3><div class="analyst-prompts">
           <button type="button" data-question="unusual" aria-pressed="true">What looks unusual?</button>
           <button type="button" data-question="losses" aria-pressed="false">Where are we losing money?</button>
           <button type="button" data-question="city" aria-pressed="false">Which city buys most?</button>
           <button type="button" data-question="next" aria-pressed="false">What should I check next?</button>
         </div><p id="analyst-answer" class="analyst-answer" role="status">Choose a question to get a data-backed answer.</p></div>
+        <div class="panel analyst-chat"><h3>Ask your data</h3><p class="note">Ask in plain language about the filtered sales file, or search passages in an imported PDF. Answers are calculated locally; this free assistant does not make model calls or infer causes.</p>
+          <form id="analyst-chat-form"><div class="action-row"><label>Ask about<select id="chat-source"><option value="sales">Sales data</option><option value="pdf" disabled>PDF document (load one in Data)</option></select></label>
+          <label class="chat-question">Your question<input id="chat-question" type="search" maxlength="240" required placeholder="Which city has the most profit?"></label><button type="submit">Ask</button></div></form>
+          <div class="analyst-prompts"><button type="button" class="secondary" data-ask="Which city has the most sales?">Top city</button><button type="button" class="secondary" data-ask="Profit by product">Product profit</button><button type="button" class="secondary" data-ask="Sales by month">Monthly trend</button><button type="button" class="secondary" data-ask="What anomalies are in this file?">Anomalies</button></div>
+          <div id="chat-log" class="chat-log" role="log" aria-live="polite"></div></div>
         <div class="panel"><div class="panel-heading"><div><h3>Findings to review</h3><p id="analyst-count" class="note"></p></div></div>
           <div id="analyst-findings" class="finding-list"></div>
           <details><summary>How findings are checked</summary><p>The analyst checks duplicate imports, missing customer fields, zero sales, profit above sales, losses at full price or discounts of at least 30%, category unit prices beyond 3× the interquartile range, and monthly sales more than 3.5 scaled median absolute deviations from the monthly median. A flag means investigate; it does not prove an error or a cause.</p></details>
@@ -232,14 +239,14 @@ function retail() {
     <div id="tab-data" role="tabpanel" aria-labelledby="nav-data" hidden>
     <section class="panel data" id="data" aria-label="Order data">
       <h2>Order data</h2>
-      <p class="note">Import CSV or Excel (.xlsx), choose an Excel worksheet, or export the current selection. Files selected here stay in your browser unless you save them to a signed-in workspace.</p>
-      <div class="action-row"><label>Order CSV or Excel<input id="order-file" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-describedby="import-status"></label>
+      <p class="note">Import CSV, Excel (.xlsx or .xls), or a text-based PDF. Excel becomes sales data; a PDF becomes a searchable document in Ask your data. Files selected here stay in your browser unless you save a sales file to a signed-in workspace.</p>
+      <div class="action-row"><label>Order file or PDF<input id="order-file" type="file" accept=".csv,.xlsx,.xls,.pdf,text/csv,application/pdf,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-describedby="import-status"></label>
       <label id="sheet-picker" hidden>Worksheet<select id="sheet"></select></label>
       <label id="excel-units" hidden>Excel sales and profit<select id="money-unit"><option value="dollars">USD dollars</option><option value="cents">USD cents</option></select></label>
       <button id="restore" type="button" class="secondary">Load sample orders</button>
       <button id="export" type="button">Export filtered CSV</button></div>
       <p class="note" id="import-status" role="status"></p>
-      <details><summary>File format and privacy</summary><p>CSV columns: <code>id,date,region,category,product,discount,quantity,sales,profit</code>. Optional <code>customer_id,city,customer_type</code> enable customer analysis. CSV sales and profit are USD cents; use <code>sales_usd,profit_usd</code> for dollars. Excel can use names such as Order ID, Order Date, Product Name, Segment, Sales and Profit; select whether Excel amounts are dollars or cents. Excel dates should be actual date cells or YYYY-MM-DD. Repeated order IDs on different Excel lines receive unique row suffixes. Limit: 50,000 rows or 8 MB. Use pseudonymous customer IDs; do not upload names or contact details.</p></details>
+      <details><summary>File format and privacy</summary><p>CSV columns: <code>id,date,region,category,product,discount,quantity,sales,profit</code>. Optional <code>customer_id,city,customer_type</code> enable customer analysis. CSV sales and profit are USD cents; use <code>sales_usd,profit_usd</code> for dollars. Excel can use names such as Order ID, Order Date, Product Name, Segment, Sales and Profit; select whether Excel amounts are dollars or cents. Excel dates should be actual date cells or YYYY-MM-DD. Repeated order IDs on different Excel lines receive unique row suffixes. Sales limits: 50,000 rows or 8 MB. Text-based PDFs can be searched by page, but PDF tables are not imported as sales data; scanned PDFs need OCR. PDF limit: 100 pages, 8 MB. Use pseudonymous customer IDs; avoid names or contact details.</p></details>
     </section></div>
   `);
   const year = root.querySelector('#year');
@@ -276,6 +283,7 @@ function retail() {
   let inspectionIds = null;
   let currentQuestion = 'unusual';
   let findings = [];
+  let pdfPages = null;
   const explore = createExploration(root.querySelector('#explore'), (regionName, categoryName) => {
     const priorProduct = product.value;
     region.value = regionName;
@@ -356,6 +364,50 @@ function retail() {
     field('analyst-answer').textContent = answerAnalyst(currentQuestion, visible, findings);
     field('analyst').querySelectorAll('[data-question]').forEach(item =>
       item.setAttribute('aria-pressed', String(item === button)));
+  }));
+  const chatSource = field('chat-source');
+  const chatQuestion = field('chat-question');
+  const chatLog = field('chat-log');
+  chatSource.addEventListener('change', () => {
+    chatQuestion.placeholder = chatSource.value === 'pdf' ? 'What does this document say about returns?' : 'Which city has the most profit?';
+  });
+  function ask(question) {
+    const sourceName = chatSource.value;
+    const result = sourceName === 'pdf' ? answerDocument(question, pdfPages) : answerSales(question, visible);
+    const exchange = element('article', undefined, 'chat-exchange');
+    exchange.append(element('p', question, 'chat-prompt'), element('p', result.answer, 'chat-answer'));
+    if (result.basis) exchange.append(element('p', 'Based on ' + result.basis + '.', 'note'));
+    if (sourceName === 'sales' && result.ids?.length) {
+      const inspect = element('button', result.ids.length >= 1000 ? 'Inspect first 1,000 source rows' : 'Inspect source rows', 'secondary compact');
+      inspect.type = 'button';
+      inspect.onclick = () => {
+        inspectionIds = new Set(result.ids);
+        field('order-query').value = '';
+        field('outcome').value = 'all';
+        field('records').open = true;
+        page = 0;
+        activateTab('overview', true);
+        showRecords();
+        field('records').scrollIntoView({behavior: 'smooth', block: 'start'});
+      };
+      exchange.append(inspect);
+    }
+    chatLog.prepend(exchange);
+    while (chatLog.children.length > 12) chatLog.lastElementChild.remove();
+  }
+  field('analyst-chat-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const question = chatQuestion.value.trim();
+    if (!question) return;
+    ask(question);
+    chatQuestion.value = '';
+    chatQuestion.focus();
+  });
+  field('analyst').querySelectorAll('[data-ask]').forEach(button => button.addEventListener('click', () => {
+    chatSource.value = 'sales';
+    chatQuestion.value = button.dataset.ask;
+    ask(chatQuestion.value);
+    chatQuestion.value = '';
   }));
   let customerPage = 0;
   let selectedSegment = '';
@@ -626,6 +678,7 @@ function retail() {
   }
   function refresh(message) {
     checkpoints = [];
+    chatLog.replaceChildren();
     currentQuestion = 'unusual';
     field('analyst').querySelectorAll('[data-question]').forEach(button =>
       button.setAttribute('aria-pressed', String(button.dataset.question === 'unusual')));
@@ -682,10 +735,28 @@ function retail() {
     const request = ++revision;
     try {
       if (file.size > 8000000) throw Error('Select a file up to 8 MB.');
-      if (/\.xlsx$/i.test(file.name)) {
+      if (/\.pdf$/i.test(file.name)) {
+        importStatus.textContent = 'Reading PDF text…';
+        const pages = await readPdf(file);
+        if (request !== revision) return;
+        pdfPages = pages;
+        const pdfOption = chatSource.querySelector('[value="pdf"]');
+        pdfOption.disabled = false;
+        pdfOption.textContent = 'PDF · ' + file.name.slice(0, 50);
+        chatSource.value = 'pdf';
+        chatSource.dispatchEvent(new Event('change'));
+        sheetPicker.hidden = true;
+        excelUnits.hidden = true;
+        importStatus.textContent = 'PDF ready: ' + pages.length + ' page' + (pages.length === 1 ? '' : 's') + ' with searchable text. Ask about it in the Analyst tab. Sales data is unchanged.';
+        activateTab('analyst', true);
+        return;
+      }
+      if (/\.xlsx?$/i.test(file.name)) {
         importStatus.textContent = 'Reading Excel workbook…';
-        const readWorkbook = await loadExcelParser();
-        const sheets = await readWorkbook(await file.arrayBuffer());
+        const xlsx = await loadExcelParser();
+        const book = xlsx.read(await file.arrayBuffer(), {type: 'array', cellDates: false, dense: true});
+        const sheets = book.SheetNames.map(sheet => ({sheet, data: xlsx.utils.sheet_to_json(book.Sheets[sheet],
+          {header: 1, raw: true, defval: null})}));
         if (request !== revision) return;
         if (!sheets.length) throw Error('This workbook has no readable worksheets.');
         workbookSheets = sheets;
@@ -700,7 +771,7 @@ function retail() {
         importWorkbookSheet();
         return;
       }
-      if (!/\.csv$/i.test(file.name)) throw Error('Choose a .csv or .xlsx file. Legacy .xls files should be saved as .xlsx.');
+      if (!/\.csv$/i.test(file.name)) throw Error('Choose a .csv, .xls, .xlsx, or .pdf file.');
       workbookSheets = null;
       sheetPicker.hidden = true;
       excelUnits.hidden = true;

@@ -42,3 +42,15 @@ class PrivateWorkspaceTests(TestCase):
         self.assertIn('"O-1#row3"', saved.csv)
         self.assertIn('"2050"', saved.csv)
         self.assertContains(self.client.get(f"/datasets/{saved.pk}/"), "customer_id")
+
+    def test_legacy_xls_upload_is_saved_as_dashboard_csv(self):
+        user = get_user_model().objects.create_user("xls_owner", password="Example-test-secret-359")
+        self.client.force_login(user)
+        fixture = Path(__file__).resolve().parent.parent / "tests/fixtures/retail.xls"
+        with fixture.open("rb") as handle:
+            response = self.client.post("/workspace/", {"name": "Legacy workbook", "money_unit": "dollars",
+                                                       "file": SimpleUploadedFile("retail.xls", handle.read())})
+        self.assertEqual(response.status_code, 302)
+        saved = Dataset.objects.get(owner=user)
+        self.assertEqual(saved.order_count, 3)
+        self.assertIn('"2025-01-02"', saved.csv)

@@ -43,17 +43,17 @@ def workspace(request):
         name = request.POST.get("name", "").strip()
         note = request.POST.get("note", "").strip()
         if not upload or upload.size > 8_000_000 or not 0 < len(name) <= 120 or len(note) > 400:
-            error = "Enter a dataset name and choose a CSV up to 8 MB."
+            error = "Enter a dataset name and choose a CSV or Excel file up to 8 MB."
         else:
             try:
                 raw = upload.read()
-                if upload.name.lower().endswith(".xlsx"):
-                    source, profile = validate_xlsx(raw, request.POST.get("money_unit", "dollars"))
+                if upload.name.lower().endswith((".xlsx", ".xls")):
+                    source, profile = validate_excel(raw, request.POST.get("money_unit", "dollars"))
                 elif upload.name.lower().endswith(".csv"):
                     source = raw.decode("utf-8-sig")
                     profile = validate_csv(source)
                 else:
-                    raise ValueError("Choose a .csv or .xlsx file.")
+                    raise ValueError("Choose a .csv, .xls, or .xlsx file.")
                 limit = int(request.POST.get("loss_limit", "20"))
                 if not 0 <= limit <= 100:
                     raise ValueError("Choose a loss threshold from 0 to 100.")
@@ -79,10 +79,10 @@ def validate_csv(source):
     return json.loads(result.stdout)
 
 
-def validate_xlsx(raw, money_unit):
+def validate_excel(raw, money_unit):
     if money_unit not in ("dollars", "cents"):
         raise ValueError("Choose whether Excel amounts are dollars or cents.")
-    result = subprocess.run(["node", "--max-old-space-size=192", "accounts/validate.mjs", "xlsx", money_unit],
+    result = subprocess.run(["node", "--max-old-space-size=192", "accounts/validate.mjs", "excel", money_unit],
                             cwd=settings.BASE_DIR, input=raw, capture_output=True, timeout=20)
     if result.returncode:
         raise ValueError(result.stderr.decode("utf-8", "replace").strip() or "Invalid Excel workbook.")
